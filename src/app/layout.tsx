@@ -1,50 +1,51 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Plus_Jakarta_Sans } from "next/font/google";
 import Link from "next/link";
 import { Suspense } from "react";
+import { CatGlyph } from "@/components/CatGlyph";
+import { PixelCats } from "@/components/pixel-cats/PixelCats";
 import { UserNav } from "@/components/UserNav";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"] });
+const bricolage = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Cabin — cat meetups", template: "%s · Cabin" },
-  description: "An open-source place for cat owners to meet up with their cats.",
+  title: { default: "Cabin · cat meetups", template: "%s · Cabin" },
+  description: "An open-source place for cat owners to plan small, calm meetups with their cats.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="en" className={`${jakarta.variable} ${bricolage.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
-        <header className="border-b border-bark/10 bg-cream/80 backdrop-blur">
-          <nav className="mx-auto flex max-w-5xl items-center gap-6 px-5 py-4">
-            <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
-              <span aria-hidden>🛖</span> Cabin
+        <header className="sticky top-0 z-30 border-b border-line/60 bg-canvas/80 backdrop-blur-lg">
+          <nav className="mx-auto flex max-w-6xl items-center gap-6 px-5 py-3">
+            <Link href="/" className="group flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-white shadow-[0_6px_14px_-6px_rgb(255_111_79/0.7)] transition group-hover:animate-wiggle">
+                <CatGlyph className="h-6 w-6" />
+              </span>
+              <span className="font-display text-xl font-bold tracking-tight">Cabin</span>
             </Link>
-            <Link href="/meetups" className="text-sm font-medium hover:text-ember">
+            <Link href="/meetups" className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition hover:bg-primary-soft hover:text-primary">
               Meetups
             </Link>
             <div className="ml-auto">
-              <Suspense fallback={<span className="text-sm text-bark/50">…</span>}>
+              <Suspense fallback={<span className="skeleton block h-9 w-28 rounded-full" />}>
                 <UserNav />
               </Suspense>
             </div>
           </nav>
         </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-10">{children}</main>
-        <footer className="border-t border-bark/10 py-6 text-center text-xs text-bark/60">
-          Cabin is open source.{" "}
-          <a href="https://github.com/JapeChinmay/Cabin" className="underline hover:text-ember">
-            Contribute on GitHub
-          </a>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-10 sm:py-14">{children}</main>
+        <PixelCats />
+        <footer className="border-t border-line/60">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-5 py-6 text-sm text-muted">
+            <span>Made with care for cats and their humans. Open source.</span>
+            <a href="https://github.com/JapeChinmay/Cabin" className="link">
+              Contribute on GitHub
+            </a>
+          </div>
         </footer>
       </body>
     </html>

@@ -2,19 +2,25 @@ import "server-only";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { cache } from "react";
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { openDb } from "./db";
+import { openDb, SCHEMA_VERSION } from "./db";
 
-export type Owner = { id: number; name: string; city: string; bio: string };
+export type Owner = { id: number; name: string; city: string; bio: string; created_at?: string };
 export type Cat = {
   id: number;
   owner_id: number;
   name: string;
   breed: string;
   age_years: number | null;
-  temperament: string;
   notes: string;
+  skittishness: number | null;
+  outgoingness: number | null;
+  dominance: number | null;
+  spontaneity: number | null;
+  friendliness: number | null;
 };
+export type CatWithOwner = Cat & { owner_name: string; owner_city: string };
 export type Meetup = {
   id: number;
   host_id: number;
@@ -31,11 +37,15 @@ export type Attendee = Cat & { owner_name: string };
 
 export const SESSION_COOKIE = "cabin_session";
 
-const globalForDb = globalThis as unknown as { cabinDb?: DatabaseSync };
+const globalForDb = globalThis as unknown as { cabinDb?: DatabaseSync; cabinDbVersion?: number };
 
-/** Shared connection, reused across hot reloads in development. */
+/** Shared connection, reused across hot reloads in development (reopened when the schema changes). */
 export function db() {
-  globalForDb.cabinDb ??= openDb();
+  if (!globalForDb.cabinDb || globalForDb.cabinDbVersion !== SCHEMA_VERSION) {
+    globalForDb.cabinDb?.close();
+    globalForDb.cabinDb = openDb();
+    globalForDb.cabinDbVersion = SCHEMA_VERSION;
+  }
   return globalForDb.cabinDb;
 }
 
@@ -60,10 +70,21 @@ export function nowLocal() {
 // node:sqlite is synchronous, so every read first calls connection() to make sure
 // it runs per request instead of being baked into the prerendered page.
 
-export const getCurrentOwner = cache(async (): Promise<Owner | null> => {
+export type CurrentOwner = Owner & { email: string | null; avatar_url: string | null; has_google: number };
+
+/** The signed-in owner, from the session cookie. Expired sessions are ignored. */
+export const getCurrentOwner = cache(async (): Promise<CurrentOwner | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return get<Owner>("SELECT id, name, city, bio FROM owners WHERE token = ?", token);
+  await connection(); // reads the clock below
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  return get<CurrentOwner>(
+    `SELECT o.id, o.name, o.city, o.bio, o.email, o.avatar_url, (o.google_sub IS NOT NULL) AS has_google
+     FROM sessions s JOIN owners o ON o.id = s.owner_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`,
+    tokenHash,
+    new Date().toISOString(),
+  );
 });
 
 const MEETUP_SELECT = `
@@ -95,11 +116,38 @@ export async function getAttendees(meetupId: number): Promise<Attendee[]> {
   );
 }
 
+export async function getOwner(id: number): Promise<Owner | null> {
+  await connection();
+  return get<Owner>("SELECT id, name, city, bio, created_at FROM owners WHERE id = ?", id);
+}
+
+export async function getCat(id: number): Promise<CatWithOwner | null> {
+  await connection();
+  return get<CatWithOwner>(
+    `SELECT c.*, o.name AS owner_name, o.city AS owner_city
+     FROM cats c JOIN owners o ON o.id = c.owner_id WHERE c.id = ?`,
+    id,
+  );
+}
+
 export async function getCatsForOwner(ownerId: number): Promise<Cat[]> {
   await connection();
   return all<Cat>("SELECT * FROM cats WHERE owner_id = ? ORDER BY name", ownerId);
 }
 
+/** Upcoming meetups a cat is going to. */
+export async function getMeetupsForCat(catId: number): Promise<Meetup[]> {
+  await connection();
+  return all<Meetup>(
+    `${MEETUP_SELECT}
+     WHERE m.starts_at >= ? AND m.id IN (SELECT meetup_id FROM rsvps WHERE cat_id = ?)
+     ORDER BY m.starts_at`,
+    nowLocal(),
+    catId,
+  );
+}
+
+/** Meetups an owner hosts or has cats going to. */
 export async function getMeetupsForOwner(ownerId: number): Promise<Meetup[]> {
   await connection();
   return all<Meetup>(

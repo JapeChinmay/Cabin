@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { CatCard } from "@/components/CatCard";
 import { RsvpForm } from "@/components/forms";
 import { cancelRsvpAction } from "@/lib/actions";
 import { getAttendees, getCatsForOwner, getCurrentOwner, getMeetup, nowLocal } from "@/lib/data";
-import { formatWhen, TEMPERAMENT_EMOJI } from "@/lib/format";
+import { formatWhen, meetupNotes } from "@/lib/format";
 
 export default function MeetupPage({ params }: PageProps<"/meetups/[id]">) {
   return (
-    <Suspense fallback={<div className="card h-64 animate-pulse bg-bark/5" />}>
+    <Suspense fallback={<div className="skeleton h-64" />}>
       <MeetupDetail params={params} />
     </Suspense>
   );
@@ -24,54 +25,58 @@ async function MeetupDetail({ params }: { params: PageProps<"/meetups/[id]">["pa
   const isPast = meetup.starts_at < nowLocal();
   const myCats = owner ? await getCatsForOwner(owner.id) : [];
   const going = attendees.filter((a) => a.owner_id === owner?.id).map((a) => a.id);
+  // Heads-ups for the viewer's own cats, so they can decide who to bring.
+  const myCautions = myCats
+    .map((c) => ({ name: c.name, notes: meetupNotes(c).filter((n) => n.tone === "caution") }))
+    .filter((c) => c.notes.length > 0);
 
   return (
     <div className="grid gap-8 md:grid-cols-[1.5fr_1fr]">
-      <article className="space-y-5">
-        <Link href="/meetups" className="text-sm text-bark/60 hover:text-ember">
+      <article className="space-y-6">
+        <Link href="/meetups" className="text-sm font-semibold text-muted transition hover:text-primary">
           ← All meetups
         </Link>
-        <p className="text-sm font-semibold uppercase tracking-wide text-ember">{formatWhen(meetup.starts_at)}</p>
-        <h1 className="text-3xl font-bold">{meetup.title}</h1>
-        <p className="text-bark/75">
-          📍 {meetup.venue}, {meetup.city} · hosted by {meetup.host_name}
-        </p>
-        {meetup.description && <p className="whitespace-pre-line leading-relaxed">{meetup.description}</p>}
+        <header className="animate-fade-up space-y-3">
+          <span className="chip-lavender">📅 {formatWhen(meetup.starts_at)}</span>
+          <h1 className="text-4xl font-extrabold sm:text-5xl">{meetup.title}</h1>
+          <p className="text-muted">
+            📍 {meetup.venue}, {meetup.city} · hosted by{" "}
+            <Link href={`/owners/${meetup.host_id}`} className="link">
+              {meetup.host_name}
+            </Link>
+          </p>
+        </header>
+        {meetup.description && (
+          <p className="card animate-fade-up whitespace-pre-line text-[17px] leading-relaxed [animation-delay:100ms]">{meetup.description}</p>
+        )}
 
         <section>
-          <h2 className="mb-3 text-lg font-semibold">
-            Who&apos;s coming ({meetup.cat_count}/{meetup.max_cats} cats)
-          </h2>
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="text-2xl font-bold">Who&apos;s coming</h2>
+            <span className="chip">
+              {meetup.cat_count} of {meetup.max_cats} cats
+            </span>
+          </div>
           {attendees.length === 0 ? (
-            <p className="text-sm text-bark/60">No cats yet. Be the first!</p>
+            <p className="card text-center text-muted">No cats yet. Be the first! 🐾</p>
           ) : (
-            <ul className="grid gap-3 sm:grid-cols-2">
-              {attendees.map((cat) => (
-                <li key={cat.id} className="card p-4">
-                  <p className="font-semibold">
-                    {TEMPERAMENT_EMOJI[cat.temperament] ?? "🐱"} {cat.name}
-                  </p>
-                  <p className="text-xs text-bark/60">
-                    {[cat.breed, cat.age_years != null && `${cat.age_years}y`, cat.temperament]
-                      .filter(Boolean)
-                      .join(" · ")}{" "}
-                    · with {cat.owner_name}
-                  </p>
-                  {cat.notes && <p className="mt-2 text-sm text-bark/75">{cat.notes}</p>}
-                </li>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {attendees.map((cat, i) => (
+                <CatCard key={cat.id} cat={cat} index={i} owner={{ id: cat.owner_id, name: cat.owner_name }} />
               ))}
-            </ul>
+            </div>
           )}
         </section>
       </article>
 
-      <aside className="card h-fit space-y-4 md:sticky md:top-6">
-        <p className="text-sm">
+      <aside className="card h-fit animate-fade-up space-y-4 [animation-delay:150ms] md:sticky md:top-24">
+        <h2 className="text-xl font-bold">Join this meetup</h2>
+        <p className="text-sm text-muted">
           {isPast ? "This meetup has already happened." : spots > 0 ? `${spots} spot(s) left` : "This meetup is full."}
         </p>
         {isPast ? null : !owner ? (
-          <Link href="/join" className="btn w-full">
-            Join Cabin to RSVP
+          <Link href="/signin" className="btn w-full">
+            Sign in to RSVP
           </Link>
         ) : myCats.length === 0 ? (
           <Link href="/cats/new" className="btn w-full">
@@ -79,10 +84,19 @@ async function MeetupDetail({ params }: { params: PageProps<"/meetups/[id]">["pa
           </Link>
         ) : (
           <>
-            <RsvpForm meetupId={meetup.id} cats={myCats} going={going} />
+            {myCautions.length > 0 && (
+              <ul className="space-y-1.5 rounded-2xl bg-caution-soft p-4 text-sm">
+                {myCautions.map((c) => (
+                  <li key={c.name}>
+                    💛 <strong>{c.name}:</strong> {c.notes.map((n) => n.text).join(" ")}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <RsvpForm meetupId={meetup.id} cats={myCats.map((c) => ({ id: c.id, name: c.name }))} going={going} />
             {going.length > 0 && (
               <form action={cancelRsvpAction.bind(null, meetup.id)}>
-                <button className="text-xs text-bark/60 hover:text-ember">Cancel my RSVP</button>
+                <button className="text-xs text-muted hover:text-primary">Cancel my RSVP</button>
               </form>
             )}
           </>

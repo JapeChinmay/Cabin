@@ -3,16 +3,18 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CatForm } from "@/components/forms";
 import { getCurrentOwner } from "@/lib/data";
-import { TEMPERAMENTS } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Add a cat" };
 
 export default function NewCatPage() {
   return (
-    <div className="mx-auto max-w-xl">
-      <h1 className="text-3xl font-bold">Add a cat</h1>
-      <p className="mb-6 mt-1 text-bark/70">Help other owners know who they&apos;re meeting.</p>
-      <Suspense fallback={<div className="card h-96 animate-pulse bg-bark/5" />}>
+    <div className="mx-auto max-w-2xl">
+      <p className="eyebrow">New cat</p>
+      <h1 className="text-4xl font-extrabold">Add your cat</h1>
+      <p className="mb-6 mt-1 text-muted">
+        Help other owners know who they&apos;re meeting, and help Cabin flag meetups that may not suit your cat.
+      </p>
+      <Suspense fallback={<div className="skeleton h-96" />}>
         <RequireOwner />
       </Suspense>
     </div>
@@ -20,6 +22,6 @@ export default function NewCatPage() {
 }
 
 async function RequireOwner() {
-  if (!(await getCurrentOwner())) redirect("/join");
-  return <CatForm temperaments={TEMPERAMENTS} />;
+  if (!(await getCurrentOwner())) redirect("/signin");
+  return <CatForm />;
 }

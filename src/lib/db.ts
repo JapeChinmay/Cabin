@@ -12,8 +12,42 @@ export function openDb(file = process.env.CABIN_DB_PATH ?? path.join(process.cwd
   const db = new DatabaseSync(file);
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
+
+/** Bump when SCHEMA or migrate() changes, so a running dev server reopens the database. */
+export const SCHEMA_VERSION = 3;
+
+/** Additive migrations for databases created by older versions. */
+function migrate(db: DatabaseSync) {
+  const columns = (table: string) =>
+    new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+
+  const catCols = columns("cats");
+  for (const trait of TRAIT_KEYS) {
+    if (!catCols.has(trait)) {
+      db.exec(`ALTER TABLE cats ADD COLUMN ${trait} INTEGER CHECK (${trait} BETWEEN 1 AND 5)`);
+    }
+  }
+
+  // Accounts: email + password and/or a linked Google account.
+  const ownerCols = columns("owners");
+  for (const col of ["email", "password_hash", "google_sub", "avatar_url"]) {
+    if (!ownerCols.has(col)) db.exec(`ALTER TABLE owners ADD COLUMN ${col} TEXT`);
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_owners_email ON owners(email) WHERE email IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_owners_google ON owners(google_sub) WHERE google_sub IS NOT NULL;
+  `);
+}
+
+/**
+ * Owner-rated personality, based on the "Feline Five" model
+ * (Litchfield et al., 2017, PLoS ONE 12(8): e0183455). Each is 1–5, or NULL if not rated.
+ */
+export const TRAIT_KEYS = ["skittishness", "outgoingness", "dominance", "spontaneity", "friendliness"] as const;
+export type TraitKey = (typeof TRAIT_KEYS)[number];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS owners (
@@ -57,9 +91,14 @@ CREATE TABLE IF NOT EXISTS rsvps (
   PRIMARY KEY (meetup_id, cat_id)
 );
 
+-- Signed-in browsers. Only a SHA-256 hash of the session token is stored.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  owner_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  expires_at  TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_meetups_starts_at ON meetups(starts_at);
 CREATE INDEX IF NOT EXISTS idx_cats_owner ON cats(owner_id);
 `;
-
-export const TEMPERAMENTS = ["calm", "playful", "curious", "shy", "bossy"] as const;
-export type Temperament = (typeof TEMPERAMENTS)[number];

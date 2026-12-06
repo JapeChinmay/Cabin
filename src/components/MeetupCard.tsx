@@ -2,30 +2,44 @@ import Link from "next/link";
 import type { Meetup } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
 
-export function MeetupCard({ meetup }: { meetup: Meetup }) {
+export function MeetupCard({ meetup, index = 0 }: { meetup: Meetup; index?: number }) {
   const spots = meetup.max_cats - meetup.cat_count;
+  const fill = Math.min(100, Math.round((meetup.cat_count / meetup.max_cats) * 100));
   return (
-    <Link href={`/meetups/${meetup.id}`} className="card block transition hover:-translate-y-0.5 hover:shadow-md">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ember">{formatWhen(meetup.starts_at)}</p>
-      <h3 className="mt-1 text-lg font-semibold">{meetup.title}</h3>
-      <p className="mt-1 text-sm text-bark/70">
-        {meetup.venue} · {meetup.city}
-      </p>
-      <div className="mt-4 flex items-center justify-between text-xs text-bark/60">
-        <span>Hosted by {meetup.host_name}</span>
-        <span className={spots > 0 ? "chip" : "chip bg-ember/10 text-ember"}>
-          {spots > 0 ? `${spots} of ${meetup.max_cats} spots left` : "Full"}
-        </span>
+    <article
+      className="card card-hover group relative animate-fade-up overflow-hidden"
+      style={{ animationDelay: `${index * 70}ms` }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className="chip-lavender">📅 {formatWhen(meetup.starts_at)}</span>
+        <span className={spots > 0 ? "chip" : "chip-caution"}>{spots > 0 ? `${spots} spots left` : "Full"}</span>
       </div>
-    </Link>
+      <h3 className="mt-4 text-xl font-bold leading-snug">
+        <Link href={`/meetups/${meetup.id}`} className="after:absolute after:inset-0 group-hover:text-primary">
+          {meetup.title}
+        </Link>
+      </h3>
+      <p className="mt-1 text-sm text-muted">
+        📍 {meetup.venue}, {meetup.city}
+      </p>
+      <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden>
+        <div className="h-full origin-left animate-grow-x rounded-full bg-primary" style={{ width: `${fill}%` }} />
+      </div>
+      <p className="mt-3 text-xs text-muted">
+        {meetup.cat_count} of {meetup.max_cats} cats going · hosted by{" "}
+        <Link href={`/owners/${meetup.host_id}`} className="relative z-10 font-semibold text-ink hover:text-primary">
+          {meetup.host_name}
+        </Link>
+      </p>
+    </article>
   );
 }
 
 export function MeetupGridSkeleton() {
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid gap-5 sm:grid-cols-2">
       {[0, 1].map((i) => (
-        <div key={i} className="card h-36 animate-pulse bg-bark/5" />
+        <div key={i} className="skeleton h-44" />
       ))}
     </div>
   );
