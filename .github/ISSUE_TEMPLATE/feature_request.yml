@@ -1,0 +1,31 @@
+name: Feature idea
+description: Suggest something that would make Cabin better for cats or their humans.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Who is it for, and what's hard for them today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How might it work? Sketches and examples are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: cat-welfare
+    attributes:
+      label: Cat welfare
+      description: |
+        Cabin is welfare-first. Could this stress cats or push owners to bring cats more often?
+        If it makes a claim about cat behaviour, link the source.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Want to build it?
+      options:
+        - label: I'd like to work on this myself

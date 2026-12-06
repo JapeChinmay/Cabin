@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in Cabin isn't working as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this! 🐾
+        **Security issue?** Please don't file it here. See [SECURITY.md](https://github.com/JapeChinmay/Cabin/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to /meetups
+        2. Click "RSVP"
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs
+      description: Paste screenshots, console errors or terminal output if you have them.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser, OS, and Node version if running locally.
+      placeholder: Chrome 131 on Windows 11, Node 22.13
