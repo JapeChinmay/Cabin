@@ -10,7 +10,7 @@ Thanks for helping cats make friends! 🐾 Contributions of all sizes are welcom
 
 ## Local setup
 
-You need Node.js 22.13 or newer.
+You need Node.js 24.7 or newer.
 
 ```bash
 git clone https://github.com/<your-username>/Cabin.git
@@ -35,7 +35,9 @@ Every pull request runs lint, typecheck and a production build automatically (se
 
 - **Reads** go in `src/lib/data.ts`. Each function calls `await connection()` first, so data is fetched per request rather than baked into a prerendered page.
 - **Writes** go in `src/lib/actions.ts` as Server Actions. Server Actions can be called directly over HTTP, so validate every input and check who is signed in and what they own.
-- **Schema changes** go in `src/lib/db.ts`. Only add changes that are safe to run on an existing database (`CREATE ... IF NOT EXISTS`, new tables or columns in `migrate()`), and bump `SCHEMA_VERSION`.
+- **Schema changes** go in `src/lib/db.ts` as a new entry at the end of `MIGRATIONS`. Never edit a migration that has been released. Add constraints and indexes for new tables.
+- **Sensitive data** (anything that could locate or identify someone) is minimised first, then encrypted with `encryptField` from `src/lib/crypto.ts`. Never select encrypted columns in shared queries.
+- **Map popups and other DOM built outside React** must use `textContent`, never HTML strings.
 - **Design:** use the tokens and component classes in `src/app/globals.css` (`.btn`, `.card`, `.chip` and so on). Animations must respect reduced motion.
 - **Cat science:** any claim about cat behaviour shown in the UI should link to its source.
 - This project uses Next.js 16 with Cache Components enabled. Its APIs differ from older Next.js versions, so read the bundled docs in `node_modules/next/dist/docs/` when in doubt.

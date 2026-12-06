@@ -6,14 +6,18 @@ Cabin is an open-source web app that helps cat owners find each other nearby and
 
 ## Features
 
-- **Accounts:** sign up with email and password, or with Google. Passwords are hashed with scrypt, and sessions are stored server-side.
+- **Accounts:** sign up with email and password, or with Google. Passwords are hashed with Argon2id, and sessions are stored server-side.
 - **Pixel cats:** two small pixel cats wander the site and nap on headings and text. Click one to pet, feed, play or nap; you can also hide them.
 - **Cat passports:** each cat gets a field-guide style profile page with a personality profile on the five traits of the [Feline Five](https://doi.org/10.1371/journal.pone.0183455) model (Litchfield et al., 2017), rated by the owner, plus notes for other owners.
 - **Meetup heads-ups:** Cabin turns those ratings into plain-language notes, for example "easily startled: small, quiet meetups will suit best", and shows them before you RSVP.
 - **Linked profiles:** every cat links to its owner, every owner page lists their cats and the meetups they host, and attendee lists link to each cat's passport.
 - **Meetups:** host a meetup with a venue, city, time and a cap on how many cats can attend.
 - **Cat-based RSVPs:** choose which of your cats are coming. Capacity is counted in cats, not people.
-- **Browse by city:** list upcoming meetups and filter them by city.
+- **Browse by city or distance:** list upcoming meetups, filter by city, or show only those within 50 km of you.
+- **Maps:** every meetup has a pin on an [OpenStreetMap](https://www.openstreetmap.org) map. Hosts pick the spot by searching an address, using their location, or tapping the map. Meetups at someone's home show only a rough 1 km area until your cat is going.
+- **Cat people nearby:** if you choose to be found, see other owners within 15 km and roughly how far away they are. Nobody's home is ever shown.
+- **Friends:** send, accept and decline friend requests, and see which meetups your friends are going to. There is no chat, on purpose.
+- **Cat care guide:** a friendly, shelter-style guide for new cat parents (`/guide`), with sources.
 
 ## Tech stack
 
@@ -26,7 +30,7 @@ Cabin is an open-source web app that helps cat owners find each other nearby and
 
 ## Getting started
 
-You need **Node.js 22.13 or newer** (`node -v`).
+You need **Node.js 24.7 or newer** (`node -v`). Cabin uses Node's built-in Argon2id and SQLite.
 
 ```bash
 git clone https://github.com/JapeChinmay/Cabin.git
@@ -48,6 +52,10 @@ The database file is created at `data/cabin.db` and is git-ignored. To start fre
 
 Without these, email and password sign-in still works and the Google button explains that it isn't set up.
 
+### Production settings
+
+Set `CABIN_ENCRYPTION_KEY` (generate one with `openssl rand -base64 32`) and keep it safe: without it, encrypted locations can't be read. OpenStreetMap's free map tiles and address search are meant for light use, so a busy site should set `NEXT_PUBLIC_MAP_TILE_URL` and `NOMINATIM_URL` to other providers. See `.env.example`.
+
 ### Scripts
 
 | Command             | What it does |
@@ -65,7 +73,11 @@ Without these, email and password sign-in still works and the Google button expl
 src/
   app/                 routes (App Router)
     page.tsx           home
-    meetups/           list, /new and /[id] detail with RSVP
+    meetups/           list with map, /new with location picker, /[id] detail with RSVP
+    nearby/            cat people nearby (opt-in)
+    friends/           friend requests and friends' meetups
+    guide/             cat care guide
+    api/geocode/       address search, proxied to OpenStreetMap Nominatim
     cats/[id]/         cat passport
     cats/new/          new cat passport
     owners/[id]/       public owner profile
@@ -73,11 +85,38 @@ src/
     me/                your cats and meetups
   components/          shared UI and client-side forms
   lib/
-    db.ts              SQLite connection and schema
+    db.ts              SQLite connection and versioned migrations
+    crypto.ts          AES-256-GCM field encryption
+    password.ts        Argon2id password hashing
+    geo.ts             geohash and distance helpers
+    rate-limit.ts      rate limiting
     data.ts            read queries (server only)
     actions.ts         Server Actions (all writes)
 scripts/seed.mts       sample data
 ```
+
+## Privacy and security
+
+- **Passwords:** Argon2id (RFC 9106 settings) through Node's built-in OpenSSL. Older scrypt hashes are upgraded when people sign in.
+- **Sessions:** random 256-bit tokens; only their SHA-256 hash is stored. In production the cookie uses the `__Host-` prefix and is `Secure`, `HttpOnly` and `SameSite=Lax`.
+- **Encryption at rest:** owner locations and the exact spot of home meetups are encrypted with AES-256-GCM. Each value is bound to its row, and keys can be rotated (`CABIN_ENCRYPTION_OLD_KEYS`).
+- **Data minimisation:** owner locations are rounded to about 1 km before they are stored. A coarse (~5 km) search cell is kept only while someone chooses to be discoverable, and you only see nearby people if you are discoverable too.
+- **Abuse limits:** sign-in, sign-up, friend requests, meetup creation and address search are rate limited.
+- **Headers:** a Content Security Policy, HSTS in production, `frame-ancestors 'none'`, `nosniff`, and a `Permissions-Policy` that allows location only for Cabin itself.
+
+Found a problem? See [SECURITY.md](SECURITY.md).
+
+## How the data layer is built
+
+Cabin follows ideas from *Designing Data-Intensive Applications*:
+
+- **Integrity in the database:** foreign keys, `CHECK` constraints and unique keys (a friendship is stored once per pair, smaller id first), not just in application code.
+- **Versioned, forward-only migrations** in `src/lib/db.ts`, tracked in `PRAGMA user_version`, each run in a transaction.
+- **Transactions** wherever a read decides a write (RSVP capacity, friend requests), and single atomic statements for counters (rate limits), so there are no lost updates.
+- **Indexes for every access path**, including geohash cells so "who is near me?" is a few B-tree range scans instead of a full table scan.
+- **WAL mode**, so reads don't block writes.
+- **Derived data** (geohashes, the address-search cache) is kept separate from source data and can be rebuilt.
+- **Housekeeping** removes expired sessions, old rate-limit windows and stale cache rows.
 
 ## Design language
 
@@ -90,10 +129,8 @@ Any behavioural claim in the UI should link to its source.
 These are good places to contribute:
 
 - [ ] Password reset and email verification
-- [ ] Rate limiting on sign-in
 - [ ] Cat photos
 - [ ] Edit and delete cats, meetups and profiles
-- [ ] Map view and distance-based search
 - [ ] Meetup comments and reminders
 - [ ] Safety features: reporting, blocking, and vaccination badges
 - [ ] Tests (unit tests for actions, end-to-end tests for the RSVP flow)

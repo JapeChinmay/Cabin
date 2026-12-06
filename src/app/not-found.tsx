@@ -7,7 +7,7 @@ export default function NotFound() {
       <span className="flex h-28 w-28 items-center justify-center rounded-full bg-primary-soft text-primary">
         <CatGlyph className="h-16 w-16 animate-float" />
       </span>
-      <h1 className="text-4xl font-extrabold">This page wandered off</h1>
+      <h1 className="text-4xl font-extrabold">Hiss! This page wandered off</h1>
       <p className="text-muted">Like most cats, it isn&apos;t where you expected. It may have been removed.</p>
       <Link href="/" className="btn">
         Back home

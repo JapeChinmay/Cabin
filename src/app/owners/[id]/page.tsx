@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CatCard } from "@/components/CatCard";
+import { FriendButton } from "@/components/FriendButton";
 import { MeetupCard } from "@/components/MeetupCard";
-import { getCatsForOwner, getCurrentOwner, getMeetupsForOwner, getOwner, nowLocal } from "@/lib/data";
+import { getCatsForOwner, getCurrentOwner, getFriendStatuses, getMeetupsForOwner, getOwner, nowLocal } from "@/lib/data";
 
 export default function OwnerPage({ params }: PageProps<"/owners/[id]">) {
   return (
@@ -22,6 +23,7 @@ async function OwnerProfile({ params }: { params: PageProps<"/owners/[id]">["par
   const now = nowLocal();
   const hosting = meetups.filter((m) => m.host_id === owner.id && m.starts_at >= now);
   const isMe = viewer?.id === owner.id;
+  const friendStatus = viewer && !isMe ? ((await getFriendStatuses(viewer.id)).get(owner.id) ?? "none") : null;
 
   return (
     <div className="space-y-12">
@@ -44,6 +46,7 @@ async function OwnerProfile({ params }: { params: PageProps<"/owners/[id]">["par
             Edit my profile
           </Link>
         )}
+        {friendStatus && <FriendButton ownerId={owner.id} status={friendStatus} />}
       </header>
 
       <section>

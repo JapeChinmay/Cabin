@@ -9,10 +9,13 @@ import {
   rsvpAction,
   signInAction,
   signUpAction,
+  updateLocationAction,
   updateProfileAction,
   type FormState,
 } from "@/lib/actions";
 import type { TraitKey } from "@/lib/db";
+import type { LatLng } from "@/lib/geo";
+import { LocationPicker } from "./map/LocationPicker";
 import { FELINE_FIVE_CITATION, TRAITS } from "@/lib/format";
 
 function ErrorNote({ state }: { state: FormState }) {
@@ -123,7 +126,7 @@ export function ProfileForm({ name, city, bio }: { name: string; city: string; b
         <button className="btn" disabled={pending}>
           {pending ? "Saving…" : "Save profile"}
         </button>
-        {state.saved && !pending && <span className="chip">Saved</span>}
+        {state.saved && !pending && <span className="chip animate-pop">{state.message}</span>}
       </div>
     </form>
   );
@@ -239,40 +242,89 @@ export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormV
   );
 }
 
-export function MeetupForm({ defaultCity, minStart }: { defaultCity: string; minStart: string }) {
+export function MeetupForm({
+  defaultCity,
+  minStart,
+  near,
+}: {
+  defaultCity: string;
+  minStart: string;
+  near?: LatLng | null;
+}) {
   const [state, action, pending] = useActionState(createMeetupAction, {});
+  // After a failed save, refill what was typed.
+  const v = state.values ?? {};
+  const picked = v.lat && v.lng ? { lat: Number(v.lat), lng: Number(v.lng) } : null;
   return (
-    <form action={action} className="card space-y-4">
+    <form action={action} className="card space-y-5">
       <div>
         <label className="label" htmlFor="title">Title</label>
-        <input className="input" id="title" name="title" required maxLength={80} placeholder="Sunday sunbeam social" />
+        <input className="input" id="title" name="title" required maxLength={80} placeholder="Sunday sunbeam social" defaultValue={v.title} />
       </div>
       <div>
         <label className="label" htmlFor="description">What&apos;s the plan?</label>
-        <textarea className="input" id="description" name="description" rows={4} maxLength={1000} />
+        <textarea className="input" id="description" name="description" rows={4} maxLength={1000} defaultValue={v.description} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="label" htmlFor="venue">Venue</label>
-          <input className="input" id="venue" name="venue" required maxLength={120} placeholder="Cat café, park, home…" />
+          <label className="label" htmlFor="venue">Venue name</label>
+          <input className="input" id="venue" name="venue" required maxLength={120} placeholder="Cat café, park, home…" defaultValue={v.venue} />
         </div>
         <div>
           <label className="label" htmlFor="city">City</label>
-          <input className="input" id="city" name="city" required maxLength={60} defaultValue={defaultCity} />
+          <input className="input" id="city" name="city" required maxLength={60} defaultValue={v.city ?? defaultCity} />
         </div>
         <div>
           <label className="label" htmlFor="starts_at">Starts</label>
-          <input className="input" id="starts_at" name="starts_at" type="datetime-local" required min={minStart} />
+          <input className="input" id="starts_at" name="starts_at" type="datetime-local" required min={minStart} defaultValue={v.starts_at} />
         </div>
         <div>
           <label className="label" htmlFor="max_cats">Max cats</label>
-          <input className="input" id="max_cats" name="max_cats" type="number" min={2} max={50} defaultValue={6} />
+          <input className="input" id="max_cats" name="max_cats" type="number" min={2} max={50} defaultValue={v.max_cats ?? 6} />
         </div>
       </div>
+
+      <fieldset className="space-y-3">
+        <legend className="label">Where is it?</legend>
+        {/* Starts near the host's neighbourhood when we know it. */}
+        <LocationPicker key={picked ? "picked" : "empty"} initial={picked} center={near} label="Meetup location" />
+        <label className="flex items-start gap-3 rounded-2xl bg-lavender-soft/60 p-3 text-sm">
+          <input type="checkbox" name="location_private" defaultChecked={v.location_private === "on"} className="mt-1 accent-[var(--color-primary)]" />
+          <span>
+            <strong>This is someone&apos;s home.</strong> Show only the rough area (about 1 km) on the public map. The exact
+            pin is shown to people once their cat is going.
+          </span>
+        </label>
+      </fieldset>
+
       <ErrorNote state={state} />
       <button className="btn w-full" disabled={pending}>
-        {pending ? "Creating…" : "Create meetup"}
+        {pending ? "Setting up the scratching posts…" : "Create meetup"}
       </button>
+    </form>
+  );
+}
+
+/** Where the owner lives (rounded and encrypted) and whether nearby owners can find them. */
+export function LocationForm({ initial, discoverable }: { initial: LatLng | null; discoverable: boolean }) {
+  const [state, action, pending] = useActionState(updateLocationAction, {});
+  return (
+    <form action={action} className="space-y-4">
+      <LocationPicker initial={initial} approximate label="Your neighbourhood" />
+      <label className="flex items-start gap-3 rounded-2xl bg-primary-soft/60 p-3 text-sm">
+        <input type="checkbox" name="discoverable" defaultChecked={discoverable} className="mt-1 accent-[var(--color-primary)]" />
+        <span>
+          <strong>Let nearby cat people find me.</strong> They&apos;ll see your name, your cats and roughly how far away you
+          are (like &ldquo;about 3 km&rdquo;), never where you live. You need this on to see others nearby too.
+        </span>
+      </label>
+      <ErrorNote state={state} />
+      <div className="flex items-center gap-3">
+        <button className="btn" disabled={pending}>
+          {pending ? "Saving…" : "Save location"}
+        </button>
+        {state.saved && !pending && <span className="chip animate-pop">{state.message}</span>}
+      </div>
     </form>
   );
 }
@@ -307,6 +359,11 @@ export function RsvpForm({
         ))}
       </div>
       <ErrorNote state={state} />
+      {state.saved && !pending && (
+        <p role="status" className="animate-pop rounded-2xl bg-good-soft px-3 py-2 text-sm font-semibold text-good">
+          {state.message}
+        </p>
+      )}
       <button className="btn" disabled={pending}>
         {pending ? "Saving…" : going.length ? "Update RSVP" : "RSVP"}
       </button>

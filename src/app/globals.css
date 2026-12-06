@@ -140,3 +140,22 @@ h3 {
     @apply animate-shimmer rounded-3xl bg-[linear-gradient(90deg,var(--color-line)_0%,#f7f1ea_50%,var(--color-line)_100%)] bg-[length:200%_100%];
   }
 }
+
+/* Map pins and popups (Leaflet). */
+.cabin-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px 9999px 9999px 0.4rem;
+  background: var(--color-primary);
+  box-shadow: 0 8px 18px -8px rgb(255 111 79 / 0.9);
+  border: 3px solid #fff;
+  transform: rotate(-45deg);
+  font-size: 16px;
+}
+.cabin-pin > span { transform: rotate(45deg); }
+.leaflet-container { font-family: var(--font-sans); }
+.leaflet-popup-content-wrapper { border-radius: 1rem; }
+.cabin-popup-title { font-weight: 700; color: var(--color-ink); }
+.cabin-popup-title:hover { color: var(--color-primary); }
+.cabin-popup-sub { margin-top: 2px; color: var(--color-muted); font-size: 12px; }

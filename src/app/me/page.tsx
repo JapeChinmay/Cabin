@@ -4,9 +4,10 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CatCard } from "@/components/CatCard";
 import { CatGlyph } from "@/components/CatGlyph";
-import { ProfileForm } from "@/components/forms";
+import { LocationForm, ProfileForm } from "@/components/forms";
 import { MeetupCard } from "@/components/MeetupCard";
-import { getCatsForOwner, getCurrentOwner, getMeetupsForOwner } from "@/lib/data";
+import { clearLocationAction } from "@/lib/actions";
+import { getCatsForOwner, getCurrentOwner, getMeetupsForOwner, getOwnerLocation } from "@/lib/data";
 
 export const metadata: Metadata = { title: "My cabin" };
 
@@ -22,7 +23,11 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
   const owner = await getCurrentOwner();
   if (!owner) redirect("/signin");
   const welcome = (await searchParams).welcome === "1";
-  const [cats, meetups] = await Promise.all([getCatsForOwner(owner.id), getMeetupsForOwner(owner.id)]);
+  const [cats, meetups, location] = await Promise.all([
+    getCatsForOwner(owner.id),
+    getMeetupsForOwner(owner.id),
+    getOwnerLocation(owner.id),
+  ]);
   const needsCity = !owner.city;
 
   return (
@@ -35,7 +40,7 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
           )}
           <div>
             <p className="eyebrow">Your profile</p>
-            <h1 className="text-4xl font-extrabold">{welcome ? `Welcome, ${owner.name} 👋` : `Hi, ${owner.name} 👋`}</h1>
+            <h1 className="text-4xl font-extrabold">{welcome ? `Welcome, ${owner.name}! Pawsome to have you 👋` : `Hi, ${owner.name} 👋`}</h1>
             <p className="mt-1 text-sm text-muted">
               {[owner.city, owner.email, owner.has_google ? "Google account" : null].filter(Boolean).join(" · ")}
             </p>
@@ -102,6 +107,27 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
             ))}
           </div>
         )}
+      </section>
+
+      <section id="location" className="card scroll-mt-24 space-y-3 p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-2xl font-bold">Your neighbourhood</h2>
+          {location && (
+            <form action={clearLocationAction}>
+              <button className="text-xs text-muted hover:text-primary">Forget my location</button>
+            </form>
+          )}
+        </div>
+        <p className="text-sm text-muted">
+          Used to show how far meetups are and, if you like, to meet cat people nearby. We round it to about 1 km and
+          store it encrypted. Nobody else ever sees it on a map.
+        </p>
+        <LocationForm initial={location} discoverable={!!owner.discoverable} />
+        {owner.discoverable ? (
+          <p className="text-sm">
+            <Link href="/nearby" className="link">See cat people nearby →</Link>
+          </p>
+        ) : null}
       </section>
 
       {!needsCity && (

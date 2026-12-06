@@ -20,17 +20,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${jakarta.variable} ${bricolage.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         <header className="sticky top-0 z-30 border-b border-line/60 bg-canvas/80 backdrop-blur-lg">
-          <nav className="mx-auto flex max-w-6xl items-center gap-6 px-5 py-3">
-            <Link href="/" className="group flex items-center gap-2">
+          <nav className="mx-auto flex max-w-6xl items-center gap-2 overflow-x-auto whitespace-nowrap px-4 py-3 [scrollbar-width:none] sm:gap-6 sm:px-5">
+            <Link href="/" className="group flex shrink-0 items-center gap-2" aria-label="Cabin home">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-white shadow-[0_6px_14px_-6px_rgb(255_111_79/0.7)] transition group-hover:animate-wiggle">
                 <CatGlyph className="h-6 w-6" />
               </span>
-              <span className="font-display text-xl font-bold tracking-tight">Cabin</span>
+              <span className="hidden font-display text-xl font-bold tracking-tight sm:inline">Cabin</span>
             </Link>
             <Link href="/meetups" className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition hover:bg-primary-soft hover:text-primary">
               Meetups
             </Link>
-            <div className="ml-auto">
+            <Link href="/guide" className="rounded-full sm:-ml-4 px-3 py-1.5 text-sm font-semibold text-muted transition hover:bg-primary-soft hover:text-primary">
+              Cat care
+            </Link>
+            <div className="ml-auto shrink-0">
               <Suspense fallback={<span className="skeleton block h-9 w-28 rounded-full" />}>
                 <UserNav />
               </Suspense>

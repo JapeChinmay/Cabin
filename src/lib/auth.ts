@@ -1,28 +1,11 @@
 import "server-only";
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
-import { cookies } from "next/headers";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { cookies, headers } from "next/headers";
 import { db, SESSION_COOKIE } from "./data";
 
-const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, keylen: number) => Promise<Buffer>;
+export { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from "./password";
+
 const SESSION_DAYS = 30;
-
-// ---------- passwords (scrypt, per-user salt) ----------
-
-export async function hashPassword(password: string) {
-  const salt = randomBytes(16);
-  const hash = await scryptAsync(password, salt, 64);
-  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
-}
-
-export async function verifyPassword(password: string, stored: string | null) {
-  if (!stored) return false;
-  const [scheme, saltHex, hashHex] = stored.split("$");
-  if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
-  const expected = Buffer.from(hashHex, "hex");
-  const actual = await scryptAsync(password, Buffer.from(saltHex, "hex"), expected.length);
-  return timingSafeEqual(actual, expected);
-}
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export const isEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
@@ -32,7 +15,10 @@ export const isEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emai
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const hashSessionToken = sha256;
 
-/** Creates a session row and sets the session cookie. */
+/**
+ * Creates a session row and sets the session cookie. A new random token every time,
+ * so a token seen before sign-in can't be reused after it (session fixation).
+ */
 export async function startSession(ownerId: number) {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
@@ -46,6 +32,7 @@ export async function startSession(ownerId: number) {
     expires,
     path: "/",
   });
+  housekeeping();
 }
 
 export async function endSession() {
@@ -53,6 +40,24 @@ export async function endSession() {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) db().prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
   jar.delete(SESSION_COOKIE);
+}
+
+/** Deletes rows that are no longer useful, so tables don't grow forever. Cheap: every query uses an index. */
+function housekeeping() {
+  const now = new Date();
+  const conn = db();
+  conn.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now.toISOString());
+  conn.prepare("DELETE FROM rate_limits WHERE window_start < ?").run(Math.floor(now.getTime() / 1000) - 24 * 60 * 60);
+  conn.prepare("DELETE FROM geocode_cache WHERE fetched_at < datetime('now', '-30 days')").run();
+}
+
+/**
+ * Best guess at the client's IP, for rate limiting. Behind a reverse proxy, make sure the
+ * proxy sets X-Forwarded-For, otherwise this is only as good as what the client sends.
+ */
+export async function clientIp() {
+  const h = await headers();
+  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "unknown";
 }
 
 /** Legacy column from before accounts existed; still NOT NULL, so give it a throwaway value. */

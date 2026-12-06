@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Meetup } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
 
-export function MeetupCard({ meetup, index = 0 }: { meetup: Meetup; index?: number }) {
+export function MeetupCard({ meetup, index = 0, distance }: { meetup: Meetup; index?: number; distance?: string }) {
   const spots = meetup.max_cats - meetup.cat_count;
   const fill = Math.min(100, Math.round((meetup.cat_count / meetup.max_cats) * 100));
   return (
@@ -21,6 +21,7 @@ export function MeetupCard({ meetup, index = 0 }: { meetup: Meetup; index?: numb
       </h3>
       <p className="mt-1 text-sm text-muted">
         📍 {meetup.venue}, {meetup.city}
+        {distance && <span className="ml-1 font-semibold text-ink">· {distance}</span>}
       </p>
       <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden>
         <div className="h-full origin-left animate-grow-x rounded-full bg-primary" style={{ width: `${fill}%` }} />
