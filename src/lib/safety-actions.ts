@@ -53,6 +53,7 @@ const reportTargetExists: Record<ReportTarget, string> = {
   cat: "SELECT 1 FROM cats WHERE id = ?",
   meetup: "SELECT 1 FROM meetups WHERE id = ?",
   lost_cat: "SELECT 1 FROM lost_cats WHERE id = ?",
+  lost_post: "SELECT 1 FROM lost_posts WHERE id = ? AND deleted_at IS NULL AND removed_at IS NULL",
 };
 
 export async function reportAction(_: FormState, form: FormData): Promise<FormState> {

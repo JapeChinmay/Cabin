@@ -321,6 +321,80 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_jobs_due ON jobs(run_at) WHERE done_at IS NULL AND failed_at IS NULL;
     `);
   },
+
+  // 4. Lost cat posts: sightings become posts people can link to, reply to and like.
+  //    Modelled on a Twitter-style conversation: every post has a permalink, replies point
+  //    at their parent and share the root's conversation_id, and counts are kept on the row
+  //    (updated in the same transaction) so timelines never need COUNT(*) over big tables.
+  (db) => {
+    db.exec(`
+      CREATE TABLE lost_posts (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        lost_cat_id      INTEGER NOT NULL REFERENCES lost_cats(id) ON DELETE CASCADE,
+        author_id        INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        parent_id        INTEGER REFERENCES lost_posts(id) ON DELETE SET NULL, -- the post this replies to
+        conversation_id  INTEGER,                                               -- the top-level post (itself for top-level posts)
+        kind             TEXT NOT NULL CHECK (kind IN ('sighting', 'post', 'reply')),
+        body             TEXT NOT NULL CHECK (length(body) <= 500),             -- empty once deleted
+        lat              REAL CHECK (lat BETWEEN -90 AND 90),                   -- sightings only, rounded to ~100 m
+        lng              REAL CHECK (lng BETWEEN -180 AND 180),
+        seen_at          TEXT,                                                  -- sightings only, local "YYYY-MM-DDTHH:MM"
+        reply_count      INTEGER NOT NULL DEFAULT 0 CHECK (reply_count >= 0),
+        like_count       INTEGER NOT NULL DEFAULT 0 CHECK (like_count >= 0),
+        deleted_at       TEXT,                                                  -- by the author: kept as a tombstone so threads stay whole
+        removed_at       TEXT,                                                  -- by a moderator
+        created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+      );
+      -- The alert's timeline: newest top-level posts first, paged by id.
+      CREATE INDEX idx_lost_posts_timeline ON lost_posts(lost_cat_id, id DESC) WHERE parent_id IS NULL;
+      -- Direct replies to a post, oldest first.
+      CREATE INDEX idx_lost_posts_replies ON lost_posts(parent_id, id) WHERE parent_id IS NOT NULL;
+      CREATE INDEX idx_lost_posts_conversation ON lost_posts(conversation_id, id);
+      CREATE INDEX idx_lost_posts_author ON lost_posts(author_id, id DESC);
+      -- Map pins: sightings that have a spot.
+      CREATE INDEX idx_lost_posts_spots ON lost_posts(lost_cat_id, id DESC) WHERE kind = 'sighting' AND lat IS NOT NULL;
+
+      CREATE TABLE lost_post_likes (
+        post_id     INTEGER NOT NULL REFERENCES lost_posts(id) ON DELETE CASCADE,
+        owner_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (post_id, owner_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_lost_post_likes_owner ON lost_post_likes(owner_id, created_at);
+
+      -- Kept on the alert so the list of lost cats never counts rows.
+      ALTER TABLE lost_cats ADD COLUMN sighting_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE lost_cats ADD COLUMN post_count INTEGER NOT NULL DEFAULT 0;
+
+      -- Existing sightings become sighting posts. The old table stays for one release.
+      INSERT INTO lost_posts (lost_cat_id, author_id, kind, body, lat, lng, seen_at, created_at)
+        SELECT lost_cat_id, reporter_id, 'sighting', note, lat, lng, seen_at, created_at FROM lost_cat_sightings ORDER BY id;
+      UPDATE lost_posts SET conversation_id = id;
+      UPDATE lost_cats SET
+        sighting_count = (SELECT COUNT(*) FROM lost_posts p WHERE p.lost_cat_id = lost_cats.id AND p.kind = 'sighting'),
+        post_count = (SELECT COUNT(*) FROM lost_posts p WHERE p.lost_cat_id = lost_cats.id AND p.parent_id IS NULL);
+
+      -- Posts can be reported. SQLite can't change a CHECK, so the table is rebuilt.
+      CREATE TABLE reports_new (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporter_id  INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        target_type  TEXT NOT NULL CHECK (target_type IN ('owner', 'cat', 'meetup', 'lost_cat', 'lost_post')),
+        target_id    INTEGER NOT NULL,
+        reason       TEXT NOT NULL CHECK (reason IN ('spam', 'harassment', 'unsafe', 'animal_welfare', 'fake', 'other')),
+        details      TEXT NOT NULL DEFAULT '' CHECK (length(details) <= 1000),
+        status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'actioned', 'dismissed')),
+        resolved_by  INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        resolved_at  TEXT,
+        resolution   TEXT NOT NULL DEFAULT '',
+        created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO reports_new SELECT id, reporter_id, target_type, target_id, reason, details, status, resolved_by, resolved_at, resolution, created_at FROM reports;
+      DROP TABLE reports;
+      ALTER TABLE reports_new RENAME TO reports;
+      CREATE INDEX idx_reports_status ON reports(status, created_at);
+      CREATE UNIQUE INDEX idx_reports_open_once ON reports(reporter_id, target_type, target_id) WHERE status = 'open';
+    `);
+  },
 ];
 
 /** Number of migrations; a running dev server reopens the database when this changes. */

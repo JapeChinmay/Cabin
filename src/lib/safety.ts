@@ -9,7 +9,7 @@ export const REPORT_REASONS = {
 } as const;
 export type ReportReason = keyof typeof REPORT_REASONS;
 
-export const REPORT_TARGETS = ["owner", "cat", "meetup", "lost_cat"] as const;
+export const REPORT_TARGETS = ["owner", "cat", "meetup", "lost_cat", "lost_post"] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
 /** Short safety tips shown on meetup pages. Kept general and practical. */

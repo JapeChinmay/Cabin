@@ -6,8 +6,19 @@ import { reportAction } from "@/lib/safety-actions";
 import { REPORT_REASONS, type ReportTarget } from "@/lib/safety";
 
 /** A small "Report" link that opens a short form. Reports are private. */
-export function ReportButton({ targetType, targetId, label = "Report" }: { targetType: ReportTarget; targetId: number; label?: string }) {
-  const [open, setOpen] = useState(false);
+export function ReportButton({
+  targetType,
+  targetId,
+  label = "Report",
+  startOpen = false,
+}: {
+  targetType: ReportTarget;
+  targetId: number;
+  label?: string;
+  /** Show the form straight away (e.g. when picked from a menu). */
+  startOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
   const [state, action, pending] = useActionState(reportAction, {} as FormState);
   if (state.saved) {
     return (

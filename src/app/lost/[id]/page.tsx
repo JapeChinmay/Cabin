@@ -3,11 +3,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CatAvatar } from "@/components/CatGlyph";
-import { SightingForm } from "@/components/lost-forms";
 import { CabinMap } from "@/components/map/CabinMap";
+import { PostCard } from "@/components/posts/PostCard";
+import { PostComposer } from "@/components/posts/PostComposer";
 import { ReportButton } from "@/components/ReportButton";
 import { decryptField } from "@/lib/crypto";
-import { getBlockStatus, getCurrentOwner, getLostCat, getSightings, nowLocal } from "@/lib/data";
+import { getBlockStatus, getCurrentOwner, getLostCat, getLostTimeline, getSightingSpots, nowLocal } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
 import { resolveLostAlertAction } from "@/lib/lost-actions";
 
@@ -35,16 +36,25 @@ async function LostCat({ params, searchParams }: { params: PageProps<"/lost/[id]
 
   const query = await searchParams;
   const alerted = Number(query.alerted);
-  const sightings = await getSightings(id);
+  const before = Number(query.before);
+  const [timeline, spots] = await Promise.all([
+    getLostTimeline(id, viewer.id, Number.isInteger(before) && before > 0 ? before : undefined),
+    getSightingSpots(id, viewer.id),
+  ]);
+  const paging = Number.isInteger(before) && before > 0;
   const missing = lost.status === "missing";
   const contact = missing && viewer.email_verified_at ? decryptField(lost.contact_enc, `lost_cats.contact:${id}`) : null;
   const now = nowLocal();
 
   const pins = [
     { lat: lost.lat, lng: lost.lng, title: `${lost.cat_name}: last seen`, subtitle: formatWhen(lost.last_seen_at) },
-    ...sightings
-      .filter((s) => s.lat !== null && s.lng !== null)
-      .map((s) => ({ lat: s.lat!, lng: s.lng!, title: "👀 Sighting", subtitle: `${formatWhen(s.seen_at)}: ${s.note.slice(0, 60)}` })),
+    ...spots.map((s) => ({
+      lat: s.lat!,
+      lng: s.lng!,
+      title: `👀 ${s.author_name ?? "A member"}`,
+      subtitle: `${s.seen_at ? formatWhen(s.seen_at) : ""}: ${s.body.slice(0, 60)}`,
+      href: `/lost/${id}/posts/${s.id}`,
+    })),
   ];
 
   return (
@@ -87,23 +97,53 @@ async function LostCat({ params, searchParams }: { params: PageProps<"/lost/[id]
           <p className="text-xs text-muted">The last-seen spot is rounded to about 100 m.</p>
         </section>
 
-        <section className="space-y-3">
-          <h2 className="text-2xl font-bold">Sightings ({sightings.length})</h2>
-          {sightings.length === 0 ? (
-            <p className="card text-muted">No sightings yet.</p>
-          ) : (
-            <ul className="space-y-2">
-              {sightings.map((s) => (
-                <li key={s.id} className="card p-4 text-sm">
-                  <p className="whitespace-pre-line">{s.note}</p>
-                  <p className="mt-1 text-xs text-muted">
-                    {formatWhen(s.seen_at)} · {s.reporter_name ?? "a member"}
-                    {s.lat !== null && " · 📍 on the map"}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
+        <section aria-labelledby="timeline-heading" className="space-y-3">
+          <div className="flex items-baseline justify-between">
+            <h2 id="timeline-heading" className="text-2xl font-bold">
+              Sightings &amp; updates
+            </h2>
+            <p className="text-sm text-muted">
+              {lost.sightings} sighting{lost.sightings === 1 ? "" : "s"} · {lost.posts} post{lost.posts === 1 ? "" : "s"}
+            </p>
+          </div>
+          <div className="card overflow-visible p-0">
+            {missing && !paging && (
+              <div className="border-b border-line">
+                <PostComposer
+                  lostId={id}
+                  me={{ id: viewer.id, name: viewer.name }}
+                  around={{ lat: lost.lat, lng: lost.lng }}
+                  now={now}
+                  catName={lost.cat_name}
+                  defaultKind={isOwner ? "post" : "sighting"}
+                />
+              </div>
+            )}
+            {paging && (
+              <Link href={`/lost/${id}#timeline-heading`} className="block border-b border-line px-4 py-3 text-sm font-semibold text-primary hover:bg-canvas">
+                ↑ Back to the newest posts
+              </Link>
+            )}
+            {timeline.posts.length === 0 ? (
+              <p className="px-4 py-10 text-center text-muted">
+                {missing ? `No posts yet. Seen ${lost.cat_name}? Be the first to post. 🐾` : "No posts on this alert."}
+              </p>
+            ) : (
+              <div className="divide-y divide-line">
+                {timeline.posts.map((p) => (
+                  <PostCard key={p.id} post={p} ctx={{ lostId: id, viewerId: viewer.id, alertOwnerId: lost.owner_id, catName: lost.cat_name, open: missing }} />
+                ))}
+              </div>
+            )}
+            {timeline.nextBefore && (
+              <Link
+                href={`/lost/${id}?before=${timeline.nextBefore}#timeline-heading`}
+                className="block border-t border-line px-4 py-4 text-center text-sm font-semibold text-primary hover:bg-canvas"
+              >
+                Show older posts
+              </Link>
+            )}
+          </div>
         </section>
 
         {!isOwner && (
@@ -118,7 +158,9 @@ async function LostCat({ params, searchParams }: { params: PageProps<"/lost/[id]
           missing ? (
             <>
               <h2 className="text-xl font-bold">Your alert</h2>
-              <p className="text-sm text-muted">You get an email for every new sighting. Close the alert as soon as they&apos;re back.</p>
+              <p className="text-sm text-muted">
+                You get an email for every new post. Post updates in the timeline, and close the alert as soon as they&apos;re back.
+              </p>
               <form action={resolveLostAlertAction.bind(null, id, "found")}>
                 <button className="btn w-full">🎉 {lost.cat_name} is home!</button>
               </form>
@@ -140,8 +182,12 @@ async function LostCat({ params, searchParams }: { params: PageProps<"/lost/[id]
             {lost.contact_enc && !viewer.email_verified_at && (
               <p className="text-xs text-muted">Confirm your email to see the owner&apos;s phone number.</p>
             )}
-            <p className="text-xs text-muted">Don&apos;t chase them: a scared cat runs. Note where they went and add a sighting.</p>
-            <SightingForm lostId={id} around={{ lat: lost.lat, lng: lost.lng }} now={now} />
+            <p className="text-sm text-muted">
+              Don&apos;t chase them: a scared cat runs. Note where they went and post a sighting with the spot.
+            </p>
+            <a href="#timeline-heading" className="btn w-full">
+              👀 Post a sighting
+            </a>
           </>
         ) : (
           <p className="text-sm">

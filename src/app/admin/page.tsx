@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SuspendForm } from "@/components/SuspendForm";
 import { getCurrentOwner, getReports, getSuspendedOwners, type Report } from "@/lib/data";
+import { moderatorRemoveLostPostAction } from "@/lib/post-actions";
 import { REPORT_REASONS } from "@/lib/safety";
 import {
   dismissReportAction,
@@ -15,7 +16,7 @@ import {
 
 export const metadata: Metadata = { title: "Moderation", robots: { index: false } };
 
-const TARGET_PATH: Record<Report["target_type"], string> = { owner: "/owners/", cat: "/cats/", meetup: "/meetups/", lost_cat: "/lost/" };
+const TARGET_PATH: Record<Report["target_type"], string> = { owner: "/owners/", cat: "/cats/", meetup: "/meetups/", lost_cat: "/lost/", lost_post: "/lost/posts/" };
 
 export default function AdminPage() {
   return (
@@ -74,6 +75,11 @@ async function Queue() {
               {r.target_type === "lost_cat" && r.target_label && (
                 <form action={moderatorCloseLostAlertAction.bind(null, r.target_id)}>
                   <button className="btn-ghost py-1 text-xs">Close alert</button>
+                </form>
+              )}
+              {r.target_type === "lost_post" && r.target_label && (
+                <form action={moderatorRemoveLostPostAction.bind(null, r.target_id)}>
+                  <button className="btn-ghost py-1 text-xs">Remove post</button>
                 </form>
               )}
               {r.target_type === "cat" && r.target_label && (

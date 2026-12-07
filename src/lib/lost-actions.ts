@@ -1,6 +1,6 @@
 "use server";
 
-// Lost cat alerts: post one, add sightings, mark the cat found.
+// Lost cat alerts: post one, mark the cat found. Posts on an alert live in post-actions.ts.
 
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
@@ -9,7 +9,7 @@ import { encryptField } from "./crypto";
 import { db, nowLocal } from "./data";
 import { composeEmail, queueEmail } from "./email";
 import { geohash, parseLatLng } from "./geo";
-import { isBlockedBetween, notifyLostCatNearby } from "./notify";
+import { notifyLostCatNearby } from "./notify";
 import { rateLimit } from "./rate-limit";
 import { requireOwner, requireVerified, text, transaction } from "./server-utils";
 import { isLocalStamp, shiftStamp } from "./time";
@@ -56,49 +56,6 @@ export async function createLostAlertAction(_: FormState, form: FormData): Promi
   redirect(`/lost/${result.id}?created=1&alerted=${result.alerted}`);
 }
 
-export async function addSightingAction(lostId: number, _: FormState, form: FormData): Promise<FormState> {
-  const me = await requireOwner();
-  const lost = db()
-    .prepare("SELECT l.id, l.owner_id, l.status, c.name AS cat_name FROM lost_cats l JOIN cats c ON c.id = l.cat_id WHERE l.id = ?")
-    .get(lostId) as { id: number; owner_id: number; status: string; cat_name: string } | undefined;
-  if (!lost || lost.status !== "missing") return { error: "This alert is closed. Thank you for looking!" };
-  if (isBlockedBetween(db(), me.id, lost.owner_id)) return { error: "You can't add a sighting here." };
-
-  const note = text(form, "note", 500);
-  const seenAtRaw = text(form, "seen_at", 16);
-  const seenAt = isLocalStamp(seenAtRaw) ? seenAtRaw : nowLocal();
-  const point = parseLatLng(form.get("lat"), form.get("lng"));
-  if (!note) return { error: "Say what you saw, e.g. “Orange cat under the blue car on Lane 4”." };
-  if (seenAt > shiftStamp(nowLocal(), { days: 1 })) return { error: "That time is in the future." };
-  if (!rateLimit(`sighting:owner:${me.id}`, 20, 24 * 60 * 60)) return { error: "That's a lot of sightings today. Please try again tomorrow." };
-
-  transaction(() => {
-    const conn = db();
-    conn
-      .prepare("INSERT INTO lost_cat_sightings (lost_cat_id, reporter_id, note, lat, lng, seen_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(lostId, me.id, note, point ? round3(point.lat) : null, point ? round3(point.lng) : null, seenAt);
-    if (lost.owner_id === me.id) return;
-    const ownerRow = conn.prepare("SELECT name, email FROM owners WHERE id = ? AND suspended_at IS NULL").get(lost.owner_id) as
-      | { name: string; email: string | null }
-      | undefined;
-    // Sightings always reach the owner: it's their missing cat.
-    if (ownerRow?.email) {
-      queueEmail(
-        conn,
-        composeEmail({
-          to: ownerRow.email,
-          subject: `👀 Someone may have seen ${lost.cat_name}`,
-          greeting: `Hi ${ownerRow.name},`,
-          lines: [`${me.name} added a sighting (${seenAt.replace("T", " at ")}):`, `“${note}”`],
-          action: { label: "See the sighting", path: `/lost/${lostId}` },
-        }),
-      );
-    }
-  });
-  refresh();
-  return { saved: true, message: "Thank you! The owner has been emailed. 💛" };
-}
-
 /** The owner closes their alert: found (hooray) or closed for another reason. */
 export async function resolveLostAlertAction(lostId: number, outcome: "found" | "closed") {
   const me = await requireOwner();
@@ -114,8 +71,9 @@ export async function resolveLostAlertAction(lostId: number, outcome: "found" | 
     // Let the people who helped look know the good news.
     const helpers = conn
       .prepare(
-        `SELECT DISTINCT o.name, o.email FROM lost_cat_sightings s JOIN owners o ON o.id = s.reporter_id
-         WHERE s.lost_cat_id = ? AND o.id != ? AND o.email IS NOT NULL AND o.email_notifications = 1 AND o.suspended_at IS NULL`,
+        `SELECT DISTINCT o.name, o.email FROM lost_posts p JOIN owners o ON o.id = p.author_id
+         WHERE p.lost_cat_id = ? AND p.deleted_at IS NULL AND p.removed_at IS NULL
+           AND o.id != ? AND o.email IS NOT NULL AND o.email_notifications = 1 AND o.suspended_at IS NULL`,
       )
       .all(lostId, me.id) as { name: string; email: string }[];
     for (const h of helpers) {
@@ -125,7 +83,7 @@ export async function resolveLostAlertAction(lostId: number, outcome: "found" | 
           to: h.email,
           subject: `🎉 ${lost.cat_name} is home!`,
           greeting: `Hi ${h.name},`,
-          lines: [`Purrfect news: ${lost.cat_name} has been found. Thank you for keeping an eye out and adding a sighting. 💛`],
+          lines: [`Purrfect news: ${lost.cat_name} has been found. Thank you for keeping an eye out and helping look. 💛`],
           action: { label: "See the alert", path: `/lost/${lostId}` },
           footer: "notifications",
         }),

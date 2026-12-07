@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import type { FormState } from "@/lib/actions";
 import type { LatLng } from "@/lib/geo";
-import { addSightingAction, createLostAlertAction } from "@/lib/lost-actions";
+import { createLostAlertAction } from "@/lib/lost-actions";
 import { LocationPicker } from "./map/LocationPicker";
 
 function Notes({ state, pending }: { state: FormState; pending: boolean }) {
@@ -83,32 +83,6 @@ export function LostAlertForm({
       <Notes state={state} pending={pending} />
       <button className="btn w-full" disabled={pending}>
         {pending ? "Sending the alert…" : "🚨 Post alert and email neighbours"}
-      </button>
-    </form>
-  );
-}
-
-export function SightingForm({ lostId, around, now }: { lostId: number; around: LatLng; now: string }) {
-  const [state, action, pending] = useActionState(addSightingAction.bind(null, lostId), {} as FormState);
-  return (
-    <form action={action} className="space-y-4">
-      <div>
-        <label className="label" htmlFor="note">What did you see?</label>
-        <textarea className="input" id="note" name="note" rows={2} maxLength={500} required placeholder="e.g. Hiding under the blue car near the bakery" />
-      </div>
-      <div>
-        <label className="label" htmlFor="seen_at">When?</label>
-        <input className="input max-w-xs" id="seen_at" name="seen_at" type="datetime-local" max={now} defaultValue={now} />
-      </div>
-      <details className="text-sm">
-        <summary className="cursor-pointer font-semibold">📍 Add the spot on a map (optional)</summary>
-        <div className="mt-2">
-          <LocationPicker center={around} label="Seen here" />
-        </div>
-      </details>
-      <Notes state={state} pending={pending} />
-      <button className="btn" disabled={pending}>
-        {pending ? "Sending…" : "👀 Add sighting"}
       </button>
     </form>
   );

@@ -416,7 +416,7 @@ export type Report = {
   id: number;
   reporter_id: number | null;
   reporter_name: string | null;
-  target_type: "owner" | "cat" | "meetup" | "lost_cat";
+  target_type: "owner" | "cat" | "meetup" | "lost_cat" | "lost_post";
   target_id: number;
   reason: string;
   details: string;
@@ -438,12 +438,14 @@ export async function getReports(status: "open" | "closed" = "open"): Promise<Re
          WHEN 'cat' THEN (SELECT name FROM cats WHERE id = r.target_id)
          WHEN 'meetup' THEN (SELECT title FROM meetups WHERE id = r.target_id)
          WHEN 'lost_cat' THEN (SELECT c.name FROM lost_cats l JOIN cats c ON c.id = l.cat_id WHERE l.id = r.target_id)
+         WHEN 'lost_post' THEN (SELECT '“' || substr(body, 1, 80) || '”' FROM lost_posts WHERE id = r.target_id AND removed_at IS NULL AND deleted_at IS NULL)
        END AS target_label,
        CASE r.target_type
          WHEN 'owner' THEN r.target_id
          WHEN 'cat' THEN (SELECT owner_id FROM cats WHERE id = r.target_id)
          WHEN 'meetup' THEN (SELECT host_id FROM meetups WHERE id = r.target_id)
          WHEN 'lost_cat' THEN (SELECT owner_id FROM lost_cats WHERE id = r.target_id)
+         WHEN 'lost_post' THEN (SELECT author_id FROM lost_posts WHERE id = r.target_id)
        END AS target_owner_id,
        NULL AS target_owner_suspended,
        (SELECT COUNT(*) FROM reports r2 WHERE r2.target_type = r.target_type AND r2.target_id = r.target_id AND r2.status = 'open') AS open_reports_on_target
@@ -542,12 +544,13 @@ export type LostCat = {
   created_at: string;
   resolved_at: string | null;
   sightings: number;
+  posts: number;
 };
 
 const LOST_SELECT = `
   SELECT l.id, l.cat_id, c.name AS cat_name, c.breed, l.owner_id, o.name AS owner_name, l.description, l.last_seen_at,
          l.lat, l.lng, l.status, l.created_at, l.resolved_at,
-         (SELECT COUNT(*) FROM lost_cat_sightings s WHERE s.lost_cat_id = l.id) AS sightings
+         l.sighting_count AS sightings, l.post_count AS posts
   FROM lost_cats l JOIN cats c ON c.id = l.cat_id JOIN owners o ON o.id = l.owner_id`;
 
 /** Active alerts within LOST_ALERT_KM of `near`, closest first. Signed-in members only. */
@@ -585,16 +588,125 @@ export async function getOpenLostAlertForCat(catId: number) {
   return get<{ id: number }>("SELECT id FROM lost_cats WHERE cat_id = ? AND status = 'missing'", catId);
 }
 
-export type Sighting = { id: number; note: string; lat: number | null; lng: number | null; seen_at: string; created_at: string; reporter_id: number | null; reporter_name: string | null };
+// ---------- lost cat posts ----------
 
-export async function getSightings(lostCatId: number) {
+/** How a post shows: normally, or as a placeholder that keeps its thread readable. */
+export type PostState = "ok" | "deleted" | "removed" | "unavailable";
+
+export type LostPost = {
+  id: number;
+  lost_cat_id: number;
+  author_id: number | null;
+  author_name: string | null;
+  parent_id: number | null;
+  parent_author_name: string | null;
+  conversation_id: number;
+  kind: "sighting" | "post" | "reply";
+  body: string;
+  lat: number | null;
+  lng: number | null;
+  seen_at: string | null;
+  reply_count: number;
+  like_count: number;
+  created_at: string;
+  liked: boolean;
+  state: PostState;
+};
+
+type PostRow = Omit<LostPost, "liked" | "state"> & { liked: number; deleted_at: string | null; removed_at: string | null; unavailable: number };
+
+export const POSTS_PAGE = 20;
+export const REPLIES_PAGE = 30;
+
+/**
+ * Every post query goes through here, so blocking, suspensions, deletions and moderation are
+ * applied the same way everywhere. `viewer` fills the three `?` placeholders in this order.
+ */
+const POST_SELECT = `
+  SELECT p.id, p.lost_cat_id, p.author_id, a.name AS author_name, p.parent_id, pa.name AS parent_author_name,
+         p.conversation_id, p.kind, p.body, p.lat, p.lng, p.seen_at, p.reply_count, p.like_count, p.created_at,
+         p.deleted_at, p.removed_at,
+         EXISTS (SELECT 1 FROM lost_post_likes k WHERE k.post_id = p.id AND k.owner_id = ?) AS liked,
+         (a.suspended_at IS NOT NULL OR EXISTS (
+            SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = p.author_id) OR (b.blocker_id = p.author_id AND b.blocked_id = ?)
+         )) AS unavailable
+  FROM lost_posts p
+  LEFT JOIN owners a ON a.id = p.author_id
+  LEFT JOIN lost_posts pp ON pp.id = p.parent_id
+  LEFT JOIN owners pa ON pa.id = pp.author_id`;
+
+function toPost(r: PostRow): LostPost {
+  const state: PostState = r.removed_at ? "removed" : r.deleted_at ? "deleted" : r.unavailable ? "unavailable" : "ok";
+  const post: LostPost = {
+    id: r.id, lost_cat_id: r.lost_cat_id, author_id: r.author_id, author_name: r.author_name, parent_id: r.parent_id,
+    parent_author_name: r.parent_author_name, conversation_id: r.conversation_id, kind: r.kind, body: r.body, lat: r.lat, lng: r.lng,
+    seen_at: r.seen_at, reply_count: r.reply_count, like_count: r.like_count, created_at: r.created_at, liked: !!r.liked, state,
+  };
+  // Hidden posts keep only what the thread needs: never their text, spot or author.
+  return state === "ok" ? post : { ...post, body: "", lat: null, lng: null, seen_at: null, author_id: null, author_name: null };
+}
+
+/** Placeholders only earn a place when someone replied to them. */
+const worthShowing = (p: LostPost) => p.state === "ok" || p.reply_count > 0;
+
+/** An alert's timeline, newest first. Keyset paging (`before` an id) stays fast however long it gets. */
+export async function getLostTimeline(lostCatId: number, viewerId: number, before?: number) {
   await connection();
-  return all<Sighting>(
-    `SELECT s.id, s.note, s.lat, s.lng, s.seen_at, s.created_at, s.reporter_id, o.name AS reporter_name
-     FROM lost_cat_sightings s LEFT JOIN owners o ON o.id = s.reporter_id
-     WHERE s.lost_cat_id = ? ORDER BY s.seen_at DESC LIMIT 100`,
-    lostCatId,
+  const rows = all<PostRow>(
+    `${POST_SELECT}
+     WHERE p.lost_cat_id = ? AND p.parent_id IS NULL ${before ? "AND p.id < ?" : ""}
+     ORDER BY p.id DESC LIMIT ?`,
+    viewerId, viewerId, viewerId, lostCatId, ...(before ? [before] : []), POSTS_PAGE + 1,
   );
+  const page = rows.slice(0, POSTS_PAGE).map(toPost);
+  return { posts: page.filter(worthShowing), nextBefore: rows.length > POSTS_PAGE ? page[page.length - 1].id : null };
+}
+
+export async function getLostPost(postId: number, viewerId: number) {
+  await connection();
+  const row = get<PostRow>(`${POST_SELECT} WHERE p.id = ?`, viewerId, viewerId, viewerId, postId);
+  return row ? toPost(row) : null;
+}
+
+/** The posts above this one in its conversation, oldest first (at most `max`). */
+export async function getPostAncestors(post: LostPost, viewerId: number, max = 10) {
+  await connection();
+  const chain: LostPost[] = [];
+  let parentId = post.parent_id;
+  while (parentId && chain.length < max) {
+    const row = get<PostRow>(`${POST_SELECT} WHERE p.id = ?`, viewerId, viewerId, viewerId, parentId);
+    if (!row) break;
+    const parent = toPost(row);
+    chain.unshift(parent);
+    parentId = parent.parent_id;
+  }
+  return chain;
+}
+
+/** Direct replies to a post, oldest first, paged `after` an id. */
+export async function getPostReplies(postId: number, viewerId: number, after?: number) {
+  await connection();
+  const rows = all<PostRow>(
+    `${POST_SELECT}
+     WHERE p.parent_id = ? ${after ? "AND p.id > ?" : ""}
+     ORDER BY p.id ASC LIMIT ?`,
+    viewerId, viewerId, viewerId, postId, ...(after ? [after] : []), REPLIES_PAGE + 1,
+  );
+  const page = rows.slice(0, REPLIES_PAGE).map(toPost);
+  return { posts: page.filter(worthShowing), nextAfter: rows.length > REPLIES_PAGE ? page[page.length - 1].id : null };
+}
+
+/** Recent sightings with a spot, for the map. */
+export async function getSightingSpots(lostCatId: number, viewerId: number) {
+  await connection();
+  return all<PostRow>(
+    `${POST_SELECT}
+     WHERE p.lost_cat_id = ? AND p.kind = 'sighting' AND p.lat IS NOT NULL
+     ORDER BY p.id DESC LIMIT 200`,
+    viewerId, viewerId, viewerId, lostCatId,
+  )
+    .map(toPost)
+    .filter((p) => p.state === "ok");
 }
 
 // ---------- development ----------
