@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FRAMES, PALETTES, SPRITE_H, SPRITE_W, type FrameName, type PaletteName } from "./sprites";
 
 /*
@@ -97,6 +97,11 @@ export function PixelCats() {
   const [menuBelow, setMenuBelow] = useState(false);
   const [particles, setParticles] = useState<Particle[]>([]);
 
+  const catButtons = useRef<Record<string, HTMLButtonElement | null>>({});
+  const dialogEl = useRef<HTMLDivElement | null>(null);
+  const firstAction = useRef<HTMLButtonElement | null>(null);
+  const showButton = useRef<HTMLButtonElement | null>(null);
+  const visibilityFocus = useRef(false);
   const sims = useRef<Record<string, Sim>>({});
   const els = useRef<Record<string, HTMLDivElement | null>>({});
   const pointer = useRef({ x: 0, y: 0 });
@@ -214,28 +219,52 @@ export function PixelCats() {
   }, [mounted, hidden, setMode]);
 
   // ---------- menu ----------
+  const closeMenu = useCallback((key: string, restoreFocus = false) => {
+    setMenuFor(null);
+    if (sims.current[key]?.mode === "menu") setMode(key, "sit", rand(2000, 4000));
+    if (restoreFocus) catButtons.current[key]?.focus({ preventScroll: true });
+  }, [setMode]);
+
+  useLayoutEffect(() => {
+    if (!menuFor) return;
+    const place = () => {
+      const dialog = dialogEl.current;
+      const anchor = els.current[menuFor];
+      if (!dialog || !anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = dialog.offsetWidth;
+      const centered = rect.left + (rect.width - width) / 2;
+      const viewport = document.documentElement.clientWidth;
+      const left = Math.max(8, Math.min(centered, viewport - width - 8));
+      dialog.style.left = `${left - rect.left}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [menuFor]);
+
   useEffect(() => {
     if (!menuFor) return;
-    const close = (e: KeyboardEvent | PointerEvent) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      if (e instanceof PointerEvent && (e.target as HTMLElement).closest("[data-cat-ui]")) return;
-      setMenuFor((key) => {
-        if (key && sims.current[key]?.mode === "menu") setMode(key, "sit", rand(2000, 4000));
-        return null;
-      });
+    firstAction.current?.focus({ preventScroll: true });
+    const closeOutside = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-cat-ui]")) return;
+      closeMenu(menuFor);
     };
-    window.addEventListener("keydown", close);
-    window.addEventListener("pointerdown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("pointerdown", close);
-    };
-  }, [menuFor, setMode]);
+    window.addEventListener("pointerdown", closeOutside);
+    return () => window.removeEventListener("pointerdown", closeOutside);
+  }, [menuFor, closeMenu]);
+
+  // Only move focus after the user invokes Hide or Bring back, not on page load.
+  useEffect(() => {
+    if (!visibilityFocus.current) return;
+    visibilityFocus.current = false;
+    if (hidden) showButton.current?.focus({ preventScroll: true });
+    else catButtons.current.pixel?.focus({ preventScroll: true });
+  }, [hidden]);
 
   const open = (key: string) => {
     if (menuFor === key) {
-      setMenuFor(null);
-      setMode(key, "sit", 2000);
+      closeMenu(key, true);
       return;
     }
     if (menuFor) setMode(menuFor, "sit", 2000);
@@ -246,7 +275,7 @@ export function PixelCats() {
   };
 
   const act = (key: string, action: "pet" | "feed" | "play" | "nap") => {
-    setMenuFor(null);
+    closeMenu(key, true);
     setStats((all) => {
       const s = currentStats(all[key]);
       if (action === "pet") s.happiness = clamp(s.happiness + 15);
@@ -283,7 +312,11 @@ export function PixelCats() {
     return (
       <button
         type="button"
-        onClick={() => setHidden(false)}
+        ref={showButton}
+        onClick={() => {
+          visibilityFocus.current = true;
+          setHidden(false);
+        }}
         className="fixed bottom-4 right-4 z-40 flex h-10 w-10 animate-pop items-center justify-center rounded-full bg-surface text-lg shadow-lift transition hover:scale-110"
         aria-label="Bring the pixel cats back"
         title="Bring the pixel cats back"
@@ -294,7 +327,7 @@ export function PixelCats() {
   }
 
   return (
-    <div className="pointer-events-none absolute left-0 top-0 z-20 h-0 w-0" aria-label="Pixel cats">
+    <div role="group" aria-label="Pixel cats" className="pointer-events-none absolute left-0 top-0 z-20 h-0 w-0">
       {CATS.map((c) => {
         const mode = modes[c.key] ?? "sit";
         const s = stats[c.key] ?? currentStats(undefined);
@@ -309,9 +342,23 @@ export function PixelCats() {
             <button
               type="button"
               data-cat-ui
+              ref={(el) => { catButtons.current[c.key] = el; }}
               onClick={() => open(c.key)}
-              aria-label={`${c.name} the pixel cat. Click to pet, feed or play.`}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape" || menuFor !== c.key) return;
+                e.stopPropagation();
+                closeMenu(c.key, true);
+              }}
+              onBlur={(e) => {
+                const next = e.relatedTarget;
+                if (menuFor === c.key && next instanceof Node && !dialogEl.current?.contains(next)) {
+                  closeMenu(c.key);
+                }
+              }}
+              aria-label={`Play with ${c.name} the pixel cat`}
+              aria-haspopup="dialog"
               aria-expanded={menuFor === c.key}
+              aria-controls={menuFor === c.key ? `pixel-cat-actions-${c.key}` : undefined}
               className={`pointer-events-auto block cursor-pointer rounded-lg drop-shadow-[0_3px_0_rgb(42_35_66/0.15)] outline-none transition-[filter] hover:brightness-110 focus-visible:ring-4 focus-visible:ring-primary/40 ${mode === "purr" ? "animate-wiggle" : ""}`}
             >
               <Sprite frame={frames[c.key] ?? "sit"} palette={c.palette} />
@@ -339,9 +386,22 @@ export function PixelCats() {
             {menuFor === c.key && (
               <div
                 data-cat-ui
+                id={`pixel-cat-actions-${c.key}`}
+                ref={dialogEl}
                 role="dialog"
                 aria-label={`Play with ${c.name}`}
-                className={`pointer-events-auto absolute left-1/2 w-56 -translate-x-1/2 animate-pop rounded-3xl bg-surface p-4 shadow-lift ${menuBelow ? "top-full mt-3" : "bottom-full mb-3"}`}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.stopPropagation();
+                  closeMenu(c.key, true);
+                }}
+                onBlur={(e) => {
+                  const next = e.relatedTarget;
+                  if (next instanceof Node && next !== catButtons.current[c.key] && !e.currentTarget.contains(next)) {
+                    closeMenu(c.key);
+                  }
+                }}
+                className={`pointer-events-auto absolute w-56 max-w-[calc(100vw-1rem)] animate-pop rounded-3xl bg-surface p-4 shadow-lift ${menuBelow ? "top-full mt-3" : "bottom-full mb-3"}`}
               >
                 <div className="flex items-center justify-between">
                   <p className="font-display text-lg font-bold">{c.name}</p>
@@ -363,7 +423,7 @@ export function PixelCats() {
                     <button
                       key={action}
                       type="button"
-                      autoFocus={i === 0}
+                      ref={i === 0 ? firstAction : undefined}
                       onClick={() => act(c.key, action)}
                       className="flex items-center justify-center gap-1.5 rounded-2xl bg-canvas px-3 py-2 text-sm font-semibold transition hover:-translate-y-0.5 hover:bg-primary-soft hover:text-primary active:scale-95"
                     >
@@ -374,7 +434,8 @@ export function PixelCats() {
                 <button
                   type="button"
                   onClick={() => {
-                    setMenuFor(null);
+                    visibilityFocus.current = true;
+                    closeMenu(c.key);
                     setHidden(true);
                   }}
                   className="mt-3 w-full text-center text-xs text-muted hover:text-ink"
@@ -393,11 +454,19 @@ export function PixelCats() {
 function Meter({ label, value, color }: { label: string; value: number; color: string }) {
   return (
     <div className="mt-2">
-      <div className="flex justify-between text-[11px] text-muted">
+      <div aria-hidden className="flex justify-between text-[11px] text-muted">
         <span>{label}</span>
         <span>{value}%</span>
       </div>
-      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-line">
+      <div
+        role="meter"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={value}
+        aria-valuetext={`${value}%`}
+        className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-line"
+      >
         <div className={`h-full rounded-full ${color} transition-all duration-500`} style={{ width: `${value}%` }} />
       </div>
     </div>
