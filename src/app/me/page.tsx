@@ -80,6 +80,15 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
             We sent a link to <strong>{owner.email}</strong>. Confirming helps keep Cabin free of fake accounts. You need it to
             host meetups, send friend requests and post lost cat alerts.
           </p>
+          {process.env.NODE_ENV !== "production" && !process.env.SMTP_URL && (
+            <p className="rounded-2xl bg-canvas px-4 py-3 text-sm">
+              Running locally without email set up, so nothing reaches a real inbox. Open the{" "}
+              <Link href="/dev/mailbox" className="font-semibold text-primary underline">
+                dev mailbox
+              </Link>{" "}
+              and click the confirmation link there.
+            </p>
+          )}
           <ResendVerificationButton />
         </section>
       )}

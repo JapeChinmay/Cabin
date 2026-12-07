@@ -43,8 +43,17 @@ export function LocationPicker({
       const res = await fetch(`/api/geocode?q=${encodeURIComponent(query.trim())}`);
       const data = (await res.json()) as { results?: Result[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Search failed.");
-      setResults(data.results ?? []);
-      if (!data.results?.length) setStatus("No places found. Try a nearby landmark, or tap the map.");
+      const found = data.results ?? [];
+      if (!found.length) {
+        setResults([]);
+        setStatus("No places found. Try a nearby landmark, or tap the map.");
+        return;
+      }
+      // Jump straight to the best match; the others stay listed in case it's the wrong one.
+      const [best, ...others] = found;
+      choose({ lat: best.lat, lng: best.lng }, true);
+      setResults(others);
+      setStatus(`📍 ${best.name}${others.length ? ". Not the right spot? Pick another from the list, or tap the map." : ""}`);
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Search failed.");
     } finally {
@@ -103,6 +112,7 @@ export function LocationPicker({
                 onClick={() => {
                   choose({ lat: r.lat, lng: r.lng }, true);
                   setResults([]);
+                  setStatus(`📍 ${r.name}`);
                 }}
               >
                 {r.name}
