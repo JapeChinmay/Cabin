@@ -164,6 +164,163 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     `);
   },
+
+  // 3. Trust & safety, running meetups, lost cat alerts, and an outbox for email.
+  (db) => {
+    db.exec(`
+      -- Accounts: verified email, moderation, and notification choices.
+      ALTER TABLE owners ADD COLUMN email_verified_at TEXT;
+      ALTER TABLE owners ADD COLUMN suspended_at TEXT;
+      ALTER TABLE owners ADD COLUMN email_notifications INTEGER NOT NULL DEFAULT 1 CHECK (email_notifications IN (0, 1));
+      -- Lost cat alerts: a coarse (~5 km) cell, stored only while the owner wants alerts.
+      ALTER TABLE owners ADD COLUMN lost_alerts INTEGER NOT NULL DEFAULT 0 CHECK (lost_alerts IN (0, 1));
+      ALTER TABLE owners ADD COLUMN alert_cell TEXT;
+      CREATE INDEX idx_owners_alert_cell ON owners(alert_cell) WHERE alert_cell IS NOT NULL;
+      -- Google only shares verified emails, so those accounts are verified already.
+      UPDATE owners SET email_verified_at = created_at WHERE google_sub IS NOT NULL AND email IS NOT NULL;
+
+      -- One-time links for verifying email and resetting passwords. Only a hash is stored.
+      CREATE TABLE email_tokens (
+        token_hash  TEXT PRIMARY KEY,
+        owner_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        purpose     TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+        expires_at  TEXT NOT NULL,
+        used_at     TEXT,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_email_tokens_owner ON email_tokens(owner_id, purpose);
+
+      -- Owner-declared vaccination date (YYYY-MM-DD).
+      ALTER TABLE cats ADD COLUMN vaccinated_on TEXT CHECK (vaccinated_on IS NULL OR vaccinated_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]');
+
+      -- Running meetups.
+      ALTER TABLE meetups ADD COLUMN cancelled_at TEXT;
+      ALTER TABLE meetups ADD COLUMN series_id TEXT;              -- shared by every date of a repeating meetup
+      ALTER TABLE meetups ADD COLUMN requires_vaccination INTEGER NOT NULL DEFAULT 0 CHECK (requires_vaccination IN (0, 1));
+      ALTER TABLE meetups ADD COLUMN updated_at TEXT;
+      ALTER TABLE meetups ADD COLUMN reminder_sent_at TEXT;       -- set once the day-before reminder is queued
+      ALTER TABLE meetups ADD COLUMN checkin_sent_at TEXT;        -- set once the "how did it go?" email is queued
+      CREATE INDEX idx_meetups_series ON meetups(series_id) WHERE series_id IS NOT NULL;
+
+      -- Cats waiting for a spot, first come first served.
+      CREATE TABLE waitlist (
+        meetup_id   INTEGER NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
+        cat_id      INTEGER NOT NULL REFERENCES cats(id) ON DELETE CASCADE,
+        owner_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        PRIMARY KEY (meetup_id, cat_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_waitlist_order ON waitlist(meetup_id, created_at);
+      CREATE INDEX idx_waitlist_owner ON waitlist(owner_id);
+
+      -- One-way updates from the host (no replies: Cabin has no chat).
+      CREATE TABLE meetup_announcements (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        meetup_id   INTEGER NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
+        body        TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_announcements_meetup ON meetup_announcements(meetup_id, created_at);
+
+      -- Private "how did your cat do?" check-ins after a meetup.
+      CREATE TABLE meetup_checkins (
+        meetup_id   INTEGER NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
+        cat_id      INTEGER NOT NULL REFERENCES cats(id) ON DELETE CASCADE,
+        owner_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        mood        TEXT NOT NULL CHECK (mood IN ('stressed', 'okay', 'loved')),
+        note        TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (meetup_id, cat_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_checkins_cat ON meetup_checkins(cat_id);
+
+      -- Trust & safety.
+      CREATE TABLE blocks (
+        blocker_id  INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        blocked_id  INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (blocker_id, blocked_id),
+        CHECK (blocker_id != blocked_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_blocks_blocked ON blocks(blocked_id);
+
+      CREATE TABLE reports (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporter_id  INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        target_type  TEXT NOT NULL CHECK (target_type IN ('owner', 'cat', 'meetup', 'lost_cat')),
+        target_id    INTEGER NOT NULL,
+        reason       TEXT NOT NULL CHECK (reason IN ('spam', 'harassment', 'unsafe', 'animal_welfare', 'fake', 'other')),
+        details      TEXT NOT NULL DEFAULT '' CHECK (length(details) <= 1000),
+        status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'actioned', 'dismissed')),
+        resolved_by  INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        resolved_at  TEXT,
+        resolution   TEXT NOT NULL DEFAULT '',
+        created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_reports_status ON reports(status, created_at);
+      -- One open report per person per thing, so repeat clicks don't pile up.
+      CREATE UNIQUE INDEX idx_reports_open_once ON reports(reporter_id, target_type, target_id) WHERE status = 'open';
+
+      -- Moderator actions, kept for accountability.
+      CREATE TABLE moderation_log (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        admin_id    INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        action      TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id   INTEGER NOT NULL,
+        note        TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      -- Lost cat alerts. lat/lng is the last-seen spot rounded to ~100 m; only signed-in
+      -- members can see it. contact_enc is an optional phone number, encrypted.
+      CREATE TABLE lost_cats (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        cat_id        INTEGER NOT NULL REFERENCES cats(id) ON DELETE CASCADE,
+        owner_id      INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        description   TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 1000),
+        last_seen_at  TEXT NOT NULL, -- local time, "YYYY-MM-DDTHH:MM"
+        lat           REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+        lng           REAL NOT NULL CHECK (lng BETWEEN -180 AND 180),
+        geohash       TEXT NOT NULL,
+        contact_enc   TEXT,
+        status        TEXT NOT NULL DEFAULT 'missing' CHECK (status IN ('missing', 'found', 'closed')),
+        resolved_at   TEXT,
+        created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_lost_cats_active ON lost_cats(geohash) WHERE status = 'missing';
+      CREATE INDEX idx_lost_cats_owner ON lost_cats(owner_id);
+      -- A cat can only have one open alert at a time.
+      CREATE UNIQUE INDEX idx_lost_cats_open_once ON lost_cats(cat_id) WHERE status = 'missing';
+
+      CREATE TABLE lost_cat_sightings (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        lost_cat_id  INTEGER NOT NULL REFERENCES lost_cats(id) ON DELETE CASCADE,
+        reporter_id  INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+        note         TEXT NOT NULL CHECK (length(note) BETWEEN 1 AND 500),
+        lat          REAL CHECK (lat BETWEEN -90 AND 90),
+        lng          REAL CHECK (lng BETWEEN -180 AND 180),
+        seen_at      TEXT NOT NULL,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_sightings_lost ON lost_cat_sightings(lost_cat_id, created_at);
+
+      -- Outbox: work to do outside the request (emails). Written in the same transaction
+      -- as the change that caused it, then delivered by the background worker with retries.
+      CREATE TABLE jobs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind        TEXT NOT NULL CHECK (kind IN ('email')),
+        payload     TEXT NOT NULL, -- JSON
+        run_at      TEXT NOT NULL DEFAULT (datetime('now')),
+        attempts    INTEGER NOT NULL DEFAULT 0,
+        last_error  TEXT,
+        done_at     TEXT,
+        failed_at   TEXT,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX idx_jobs_due ON jobs(run_at) WHERE done_at IS NULL AND failed_at IS NULL;
+    `);
+  },
 ];
 
 /** Number of migrations; a running dev server reopens the database when this changes. */

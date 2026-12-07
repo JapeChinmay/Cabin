@@ -18,6 +18,9 @@ Cabin is an open-source web app that helps cat owners find each other nearby and
 - **Cat people nearby:** if you choose to be found, see other owners within 15 km and roughly how far away they are. Nobody's home is ever shown.
 - **Friends:** send, accept and decline friend requests, and see which meetups your friends are going to. There is no chat, on purpose.
 - **Cat care guide:** a friendly, shelter-style guide for new cat parents (`/guide`), with sources.
+- **Lost cat alerts:** post an alert for a missing cat with where it was last seen. Members within 10 km who opted in get an email; anyone signed in can add sightings (with an optional map pin), and the owner is emailed each time. Mark the cat found and everyone who helped hears the good news.
+- **Running meetups:** hosts can edit or cancel (one date or a whole series), set up weekly, fortnightly or monthly meetups, and post one-way updates that are emailed to everyone going. Full meetups have a first-come waitlist that fills free spots automatically. Attendees get a reminder the day before, can add the meetup to their calendar (.ics or Google Calendar), and get a private "how did your cat do?" check-in afterwards that builds a meetup diary for each cat.
+- **Trust and safety:** email verification (needed to host, send friend requests or post alerts), password reset, blocking, reporting of people, cats, meetups and alerts, a moderation queue at `/admin` with an audit log, meetup safety tips, and owner-declared vaccination dates that hosts can require.
 
 ## Tech stack
 
@@ -54,7 +57,13 @@ Without these, email and password sign-in still works and the Google button expl
 
 ### Production settings
 
-Set `CABIN_ENCRYPTION_KEY` (generate one with `openssl rand -base64 32`) and keep it safe: without it, encrypted locations can't be read. OpenStreetMap's free map tiles and address search are meant for light use, so a busy site should set `NEXT_PUBLIC_MAP_TILE_URL` and `NOMINATIM_URL` to other providers. See `.env.example`.
+Set `CABIN_ENCRYPTION_KEY` (generate one with `openssl rand -base64 32`) and keep it safe: without it, encrypted locations can't be read. Set `SMTP_URL`, `EMAIL_FROM` and `APP_URL` so emails can be sent, and `CABIN_ADMIN_EMAILS` to name your moderators. OpenStreetMap's free map tiles and address search are meant for light use, so a busy site should set `NEXT_PUBLIC_MAP_TILE_URL` and `NOMINATIM_URL` to other providers. See `.env.example`.
+
+### Emails in development
+
+Without `SMTP_URL`, Cabin prints emails to the server console and lists them at [localhost:3000/dev/mailbox](http://localhost:3000/dev/mailbox), so you can click verification and reset links. Emails go through an outbox table and a small background worker (`src/lib/worker.ts`) that retries failures. The worker also sends meetup reminders and check-ins.
+
+To try the moderation page locally, add `CABIN_ADMIN_EMAILS=demo@cabin.test` to `.env.local` and restart the dev server.
 
 ### Scripts
 
@@ -101,7 +110,11 @@ scripts/seed.mts       sample data
 - **Sessions:** random 256-bit tokens; only their SHA-256 hash is stored. In production the cookie uses the `__Host-` prefix and is `Secure`, `HttpOnly` and `SameSite=Lax`.
 - **Encryption at rest:** owner locations and the exact spot of home meetups are encrypted with AES-256-GCM. Each value is bound to its row, and keys can be rotated (`CABIN_ENCRYPTION_OLD_KEYS`).
 - **Data minimisation:** owner locations are rounded to about 1 km before they are stored. A coarse (~5 km) search cell is kept only while someone chooses to be discoverable, and you only see nearby people if you are discoverable too.
-- **Abuse limits:** sign-in, sign-up, friend requests, meetup creation and address search are rate limited.
+- **Abuse limits:** sign-in, sign-up, password resets, friend requests, meetup creation, announcements, reports, lost cat alerts, sightings and address search are rate limited.
+- **Email tokens:** verification and reset links carry random 256-bit tokens; only their SHA-256 hash is stored, they expire (48 hours, 1 hour), and work once. "Forgot password" gives the same answer whether or not an account exists. Resetting a password signs out every other session.
+- **Lost cat alerts** store the last-seen spot rounded to about 100 m, visible only to signed-in members. An optional phone number is encrypted and only shown to members with a confirmed email.
+- **Blocking** works both ways: blocked people don't see each other nearby or in alerts, can't befriend each other and can't join each other's meetups.
+- **Moderation** is limited to confirmed emails listed in `CABIN_ADMIN_EMAILS`, and every moderator action is written to `moderation_log`.
 - **Headers:** a Content Security Policy, HSTS in production, `frame-ancestors 'none'`, `nosniff`, and a `Permissions-Policy` that allows location only for Cabin itself.
 
 Found a problem? See [SECURITY.md](SECURITY.md).
@@ -117,6 +130,7 @@ Cabin follows ideas from *Designing Data-Intensive Applications*:
 - **WAL mode**, so reads don't block writes.
 - **Derived data** (geohashes, the address-search cache) is kept separate from source data and can be rebuilt.
 - **Housekeeping** removes expired sessions, old rate-limit windows and stale cache rows.
+- **Transactional outbox:** emails are written to a `jobs` table in the same transaction as the change that triggers them, so an email is never sent for a change that rolled back, or lost for one that committed. A worker delivers them with retries and exponential backoff. Reminder and check-in sweeps are idempotent (`reminder_sent_at`, `checkin_sent_at`).
 
 ## Design language
 
@@ -128,11 +142,12 @@ Any behavioural claim in the UI should link to its source.
 
 These are good places to contribute:
 
-- [ ] Password reset and email verification
+- [x] Password reset and email verification
 - [ ] Cat photos
-- [ ] Edit and delete cats, meetups and profiles
-- [ ] Meetup comments and reminders
-- [ ] Safety features: reporting, blocking, and vaccination badges
+- [x] Edit and delete cats and meetups (profiles: account deletion still to do)
+- [x] Meetup reminders, host updates, waitlists and check-ins
+- [x] Safety features: reporting, blocking, moderation and vaccination badges
+- [x] Lost cat alerts
 - [ ] Tests (unit tests for actions, end-to-end tests for the RSVP flow)
 - [ ] Deployment guide (SQLite on a VPS, or a hosted database adapter)
 

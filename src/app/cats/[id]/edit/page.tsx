@@ -33,6 +33,7 @@ async function EditCat({ params }: { params: PageProps<"/cats/[id]/edit">["param
     breed: cat.breed,
     age_years: cat.age_years == null ? "" : String(cat.age_years),
     notes: cat.notes,
+    vaccinated_on: cat.vaccinated_on ?? "",
   };
   for (const k of TRAIT_KEYS) initial[k] = cat[k] == null ? "" : String(cat[k]);
 

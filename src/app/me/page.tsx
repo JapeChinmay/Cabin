@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CatCard } from "@/components/CatCard";
 import { CatGlyph } from "@/components/CatGlyph";
+import { NotificationsForm, ResendVerificationButton } from "@/components/account-forms";
 import { LocationForm, ProfileForm } from "@/components/forms";
 import { MeetupCard } from "@/components/MeetupCard";
 import { clearLocationAction } from "@/lib/actions";
@@ -22,7 +23,18 @@ export default function MePage({ searchParams }: PageProps<"/me">) {
 async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searchParams"] }) {
   const owner = await getCurrentOwner();
   if (!owner) redirect("/signin");
-  const welcome = (await searchParams).welcome === "1";
+  const query = await searchParams;
+  const welcome = query.welcome === "1";
+  const banner =
+    query.verified === "1"
+      ? { tone: "good", text: "Email confirmed. Pawsome! You can now host meetups and send friend requests." }
+      : query.reset === "1"
+        ? { tone: "good", text: "Password changed. You've been signed out everywhere else." }
+        : query.verify === "1"
+          ? { tone: "caution", text: "Please confirm your email first. It keeps Cabin free of throwaway accounts. Check your inbox, or send a new link below." }
+          : query.verify === "expired"
+          ? { tone: "caution", text: "That confirmation link has expired or was already used. Send a new one below." }
+          : null;
   const [cats, meetups, location] = await Promise.all([
     getCatsForOwner(owner.id),
     getMeetupsForOwner(owner.id),
@@ -50,6 +62,27 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
           See my public profile
         </Link>
       </header>
+
+      {banner && (
+        <p
+          role="status"
+          className={`animate-pop rounded-2xl px-4 py-3 text-sm font-semibold ${banner.tone === "good" ? "bg-good-soft text-good" : "bg-caution-soft text-caution"}`}
+        >
+          {banner.text}
+        </p>
+      )}
+
+      {!owner.email_verified_at && owner.email && (
+        <section id="verify" className="card scroll-mt-24 space-y-3 border-2 border-caution/30 p-6">
+          <p className="eyebrow text-caution">Confirm your email</p>
+          <h2 className="text-2xl font-bold">Check your inbox 📬</h2>
+          <p className="text-sm text-muted">
+            We sent a link to <strong>{owner.email}</strong>. Confirming helps keep Cabin free of fake accounts. You need it to
+            host meetups, send friend requests and post lost cat alerts.
+          </p>
+          <ResendVerificationButton />
+        </section>
+      )}
 
       {needsCity && (
         <section className="card animate-pop space-y-3 bg-caution-soft/60 p-6">
@@ -122,12 +155,23 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
           Used to show how far meetups are and, if you like, to meet cat people nearby. We round it to about 1 km and
           store it encrypted. Nobody else ever sees it on a map.
         </p>
-        <LocationForm initial={location} discoverable={!!owner.discoverable} />
+        <LocationForm initial={location} discoverable={!!owner.discoverable} lostAlerts={!!owner.lost_alerts} />
         {owner.discoverable ? (
           <p className="text-sm">
             <Link href="/nearby" className="link">See cat people nearby →</Link>
           </p>
         ) : null}
+      </section>
+
+      <section id="notifications" className="card scroll-mt-24 space-y-3 p-6">
+        <h2 className="text-2xl font-bold">Emails</h2>
+        <NotificationsForm emailNotifications={!!owner.email_notifications} />
+      </section>
+
+      <section className="flex flex-wrap gap-3 text-sm">
+        <Link href="/me/safety" className="btn-ghost">🛡️ Blocked people</Link>
+        <Link href="/lost" className="btn-ghost">🚨 Lost cats near me</Link>
+        {owner.is_admin && <Link href="/admin" className="btn-ghost">⚖️ Moderation</Link>}
       </section>
 
       {!needsCity && (

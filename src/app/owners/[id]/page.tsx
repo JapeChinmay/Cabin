@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CatCard } from "@/components/CatCard";
+import { BlockButton } from "@/components/BlockButton";
 import { FriendButton } from "@/components/FriendButton";
+import { ReportButton } from "@/components/ReportButton";
 import { MeetupCard } from "@/components/MeetupCard";
-import { getCatsForOwner, getCurrentOwner, getFriendStatuses, getMeetupsForOwner, getOwner, nowLocal } from "@/lib/data";
+import { getBlockStatus, getCatsForOwner, getCurrentOwner, getFriendStatuses, getMeetupsForOwner, getOwner, nowLocal } from "@/lib/data";
 
 export default function OwnerPage({ params }: PageProps<"/owners/[id]">) {
   return (
@@ -23,7 +25,9 @@ async function OwnerProfile({ params }: { params: PageProps<"/owners/[id]">["par
   const now = nowLocal();
   const hosting = meetups.filter((m) => m.host_id === owner.id && m.starts_at >= now);
   const isMe = viewer?.id === owner.id;
-  const friendStatus = viewer && !isMe ? ((await getFriendStatuses(viewer.id)).get(owner.id) ?? "none") : null;
+  const block = viewer && !isMe ? await getBlockStatus(viewer.id, owner.id) : null;
+  const blocked = !!block && (block.iBlocked || block.blockedMe);
+  const friendStatus = viewer && !isMe && !blocked ? ((await getFriendStatuses(viewer.id)).get(owner.id) ?? "none") : null;
 
   return (
     <div className="space-y-12">
@@ -47,6 +51,7 @@ async function OwnerProfile({ params }: { params: PageProps<"/owners/[id]">["par
           </Link>
         )}
         {friendStatus && <FriendButton ownerId={owner.id} status={friendStatus} />}
+        {block?.iBlocked && <span className="chip-caution">⛔ You blocked {owner.name}</span>}
       </header>
 
       <section>
@@ -71,6 +76,13 @@ async function OwnerProfile({ params }: { params: PageProps<"/owners/[id]">["par
             ))}
           </div>
         </section>
+      )}
+
+      {viewer && !isMe && (
+        <div className="flex flex-wrap items-start justify-end gap-4 border-t border-line pt-4">
+          <BlockButton ownerId={owner.id} blocked={!!block?.iBlocked} name={owner.name} />
+          <ReportButton targetType="owner" targetId={owner.id} label={`Report ${owner.name}`} />
+        </div>
       )}
     </div>
   );

@@ -7,6 +7,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { decryptField } from "./crypto";
 import { openDb, SCHEMA_VERSION } from "./db";
 import { distanceKm, geohashNeighbourhood, type LatLng } from "./geo";
+import { adminEmails, LOST_ALERT_KM } from "./notify";
+import { nowLocal } from "./time";
+
+export { nowLocal };
 
 export type Owner = { id: number; name: string; city: string; bio: string; created_at?: string };
 export type Cat = {
@@ -21,6 +25,8 @@ export type Cat = {
   dominance: number | null;
   spontaneity: number | null;
   friendliness: number | null;
+  /** Owner-declared, "YYYY-MM-DD". */
+  vaccinated_on: string | null;
 };
 export type CatWithOwner = Cat & { owner_name: string; owner_city: string };
 export type Meetup = {
@@ -38,6 +44,9 @@ export type Meetup = {
   lat: number | null;
   lng: number | null;
   location_private: number;
+  cancelled_at: string | null;
+  series_id: string | null;
+  requires_vaccination: number;
 };
 export type Attendee = Cat & { owner_name: string };
 
@@ -84,31 +93,38 @@ function geoRanges(column: string, point: LatLng, precision: number) {
   };
 }
 
-/** Current local time in the same format as <input type="datetime-local">. */
-export function nowLocal() {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 // node:sqlite is synchronous, so every read first calls connection() to make sure
 // it runs per request instead of being baked into the prerendered page.
 
-export type CurrentOwner = Owner & { email: string | null; avatar_url: string | null; has_google: number; discoverable: number };
+export type CurrentOwner = Owner & {
+  email: string | null;
+  avatar_url: string | null;
+  has_google: number;
+  discoverable: number;
+  email_verified_at: string | null;
+  email_notifications: number;
+  lost_alerts: number;
+  /** Moderator: a verified email listed in CABIN_ADMIN_EMAILS. */
+  is_admin: boolean;
+};
 
-/** The signed-in owner, from the session cookie. Expired sessions are ignored. */
+/** The signed-in owner, from the session cookie. Expired sessions and suspended accounts are ignored. */
 export const getCurrentOwner = cache(async (): Promise<CurrentOwner | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   await connection(); // reads the clock below
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  return get<CurrentOwner>(
-    `SELECT o.id, o.name, o.city, o.bio, o.email, o.avatar_url, o.discoverable, (o.google_sub IS NOT NULL) AS has_google
+  const owner = get<Omit<CurrentOwner, "is_admin">>(
+    `SELECT o.id, o.name, o.city, o.bio, o.email, o.avatar_url, o.discoverable, (o.google_sub IS NOT NULL) AS has_google,
+            o.email_verified_at, o.email_notifications, o.lost_alerts
      FROM sessions s JOIN owners o ON o.id = s.owner_id
-     WHERE s.token_hash = ? AND s.expires_at > ?`,
+     WHERE s.token_hash = ? AND s.expires_at > ? AND o.suspended_at IS NULL`,
     tokenHash,
     new Date().toISOString(),
   );
+  if (!owner) return null;
+  return { ...owner, is_admin: !!owner.email_verified_at && !!owner.email && adminEmails().includes(owner.email) };
 });
 
 // ---------- locations ----------
@@ -133,8 +149,12 @@ export async function getNearbyOwners(viewerId: number, near: LatLng): Promise<N
   const range = geoRanges("location_cell", near, 4);
   const rows = all<Owner & { location_enc: string }>(
     `SELECT id, name, city, bio, location_enc FROM owners
-     WHERE discoverable = 1 AND id != ? AND ${range.sql}
+     WHERE discoverable = 1 AND id != ? AND suspended_at IS NULL AND ${range.sql}
+       AND id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
+       AND id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)
      LIMIT 500`,
+    viewerId,
+    viewerId,
     viewerId,
     ...range.params,
   );
@@ -160,13 +180,13 @@ export async function getNearbyOwners(viewerId: number, near: LatLng): Promise<N
 // Lists the columns on purpose: exact_location_enc must never be selected by accident.
 const MEETUP_SELECT = `
   SELECT m.id, m.host_id, m.title, m.description, m.venue, m.city, m.starts_at, m.max_cats,
-         m.lat, m.lng, m.location_private, o.name AS host_name,
+         m.lat, m.lng, m.location_private, m.cancelled_at, m.series_id, m.requires_vaccination, o.name AS host_name,
          (SELECT COUNT(*) FROM rsvps r WHERE r.meetup_id = m.id) AS cat_count
   FROM meetups m JOIN owners o ON o.id = m.host_id`;
 
 export async function getUpcomingMeetups(filter: { city?: string; near?: LatLng } = {}): Promise<Meetup[]> {
   await connection();
-  const where = ["m.starts_at >= ?"];
+  const where = ["m.starts_at >= ?", "m.cancelled_at IS NULL", "o.suspended_at IS NULL"];
   const params: Param[] = [nowLocal()];
   if (filter.city) {
     where.push("m.city LIKE ? ESCAPE '\\'");
@@ -241,7 +261,7 @@ export async function getMeetupsForCat(catId: number): Promise<Meetup[]> {
   await connection();
   return all<Meetup>(
     `${MEETUP_SELECT}
-     WHERE m.starts_at >= ? AND m.id IN (SELECT meetup_id FROM rsvps WHERE cat_id = ?)
+     WHERE m.starts_at >= ? AND m.cancelled_at IS NULL AND m.id IN (SELECT meetup_id FROM rsvps WHERE cat_id = ?)
      ORDER BY m.starts_at`,
     nowLocal(),
     catId,
@@ -269,7 +289,7 @@ export async function getFriendsMeetups(ownerId: number): Promise<Meetup[]> {
        FROM friendships WHERE status = 'accepted' AND (owner_low = ? OR owner_high = ?)
      )
      ${MEETUP_SELECT}
-     WHERE m.starts_at >= ?
+     WHERE m.starts_at >= ? AND m.cancelled_at IS NULL
        AND (m.host_id IN (SELECT id FROM friends)
             OR m.id IN (SELECT meetup_id FROM rsvps WHERE owner_id IN (SELECT id FROM friends)))
      ORDER BY m.starts_at LIMIT 20`,
@@ -359,4 +379,230 @@ export async function countFriendRequests(ownerId: number) {
       ownerId,
     )?.n ?? 0
   );
+}
+
+// ---------- trust & safety ----------
+
+/** Whether the viewer blocked `otherId`, and whether `otherId` blocked the viewer. */
+export async function getBlockStatus(viewerId: number, otherId: number) {
+  await connection();
+  const rows = all<{ blocker_id: number }>(
+    "SELECT blocker_id FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)",
+    viewerId,
+    otherId,
+    otherId,
+    viewerId,
+  );
+  return { iBlocked: rows.some((r) => r.blocker_id === viewerId), blockedMe: rows.some((r) => r.blocker_id === otherId) };
+}
+
+/** Owners the viewer has blocked. */
+export async function getBlockedOwners(viewerId: number) {
+  await connection();
+  return all<{ id: number; name: string; city: string; created_at: string }>(
+    `SELECT o.id, o.name, o.city, b.created_at FROM blocks b JOIN owners o ON o.id = b.blocked_id
+     WHERE b.blocker_id = ? ORDER BY b.created_at DESC`,
+    viewerId,
+  );
+}
+
+/** Ids of owners the viewer has blocked (one direction: used for warnings). */
+export async function getBlockedIds(viewerId: number) {
+  await connection();
+  return new Set(all<{ id: number }>("SELECT blocked_id AS id FROM blocks WHERE blocker_id = ?", viewerId).map((r) => r.id));
+}
+
+export type Report = {
+  id: number;
+  reporter_id: number | null;
+  reporter_name: string | null;
+  target_type: "owner" | "cat" | "meetup" | "lost_cat";
+  target_id: number;
+  reason: string;
+  details: string;
+  status: string;
+  created_at: string;
+  target_label: string | null;
+  target_owner_id: number | null;
+  target_owner_suspended: string | null;
+  open_reports_on_target: number;
+};
+
+/** The moderation queue, oldest first, with enough context to act on each report. */
+export async function getReports(status: "open" | "closed" = "open"): Promise<Report[]> {
+  await connection();
+  return all<Report>(
+    `SELECT r.id, r.reporter_id, rep.name AS reporter_name, r.target_type, r.target_id, r.reason, r.details, r.status, r.created_at,
+       CASE r.target_type
+         WHEN 'owner' THEN (SELECT name FROM owners WHERE id = r.target_id)
+         WHEN 'cat' THEN (SELECT name FROM cats WHERE id = r.target_id)
+         WHEN 'meetup' THEN (SELECT title FROM meetups WHERE id = r.target_id)
+         WHEN 'lost_cat' THEN (SELECT c.name FROM lost_cats l JOIN cats c ON c.id = l.cat_id WHERE l.id = r.target_id)
+       END AS target_label,
+       CASE r.target_type
+         WHEN 'owner' THEN r.target_id
+         WHEN 'cat' THEN (SELECT owner_id FROM cats WHERE id = r.target_id)
+         WHEN 'meetup' THEN (SELECT host_id FROM meetups WHERE id = r.target_id)
+         WHEN 'lost_cat' THEN (SELECT owner_id FROM lost_cats WHERE id = r.target_id)
+       END AS target_owner_id,
+       NULL AS target_owner_suspended,
+       (SELECT COUNT(*) FROM reports r2 WHERE r2.target_type = r.target_type AND r2.target_id = r.target_id AND r2.status = 'open') AS open_reports_on_target
+     FROM reports r LEFT JOIN owners rep ON rep.id = r.reporter_id
+     WHERE ${status === "open" ? "r.status = 'open'" : "r.status != 'open'"}
+     ORDER BY r.created_at ${status === "open" ? "ASC" : "DESC"} LIMIT 200`,
+  ).map((r) => ({
+    ...r,
+    target_owner_suspended:
+      r.target_owner_id === null ? null : (get<{ s: string | null }>("SELECT suspended_at AS s FROM owners WHERE id = ?", r.target_owner_id)?.s ?? null),
+  }));
+}
+
+export async function getSuspendedOwners() {
+  await connection();
+  return all<{ id: number; name: string; email: string | null; suspended_at: string }>(
+    "SELECT id, name, email, suspended_at FROM owners WHERE suspended_at IS NOT NULL ORDER BY suspended_at DESC LIMIT 100",
+  );
+}
+
+// ---------- running meetups ----------
+
+export async function getAnnouncements(meetupId: number) {
+  await connection();
+  return all<{ id: number; body: string; created_at: string }>(
+    "SELECT id, body, created_at FROM meetup_announcements WHERE meetup_id = ? ORDER BY created_at DESC, id DESC LIMIT 50",
+    meetupId,
+  );
+}
+
+export type WaitlistEntry = { cat_id: number; cat_name: string; owner_id: number; owner_name: string; created_at: string };
+
+export async function getWaitlist(meetupId: number): Promise<WaitlistEntry[]> {
+  await connection();
+  return all<WaitlistEntry>(
+    `SELECT w.cat_id, c.name AS cat_name, w.owner_id, o.name AS owner_name, w.created_at
+     FROM waitlist w JOIN cats c ON c.id = w.cat_id JOIN owners o ON o.id = w.owner_id
+     WHERE w.meetup_id = ? ORDER BY w.created_at`,
+    meetupId,
+  );
+}
+
+/** Other dates of a repeating meetup that haven't been cancelled. */
+export async function getSeriesDates(seriesId: string | null, exceptId: number) {
+  if (!seriesId) return [];
+  await connection();
+  return all<{ id: number; starts_at: string }>(
+    "SELECT id, starts_at FROM meetups WHERE series_id = ? AND id != ? AND cancelled_at IS NULL AND starts_at >= ? ORDER BY starts_at",
+    seriesId,
+    exceptId,
+    nowLocal(),
+  );
+}
+
+export type Mood = "stressed" | "okay" | "loved";
+export type Checkin = { meetup_id: number; cat_id: number; mood: Mood; note: string; created_at: string };
+
+/** The viewer's own check-ins for a meetup, by cat. */
+export async function getMyCheckins(meetupId: number, ownerId: number) {
+  await connection();
+  return all<Checkin>("SELECT meetup_id, cat_id, mood, note, created_at FROM meetup_checkins WHERE meetup_id = ? AND owner_id = ?", meetupId, ownerId);
+}
+
+/** Counts of moods for a meetup, for the host. No names, no notes. */
+export async function getCheckinSummary(meetupId: number) {
+  await connection();
+  const rows = all<{ mood: Mood; n: number }>("SELECT mood, COUNT(*) AS n FROM meetup_checkins WHERE meetup_id = ? GROUP BY mood", meetupId);
+  return { stressed: 0, okay: 0, loved: 0, ...Object.fromEntries(rows.map((r) => [r.mood, r.n])) } as Record<Mood, number>;
+}
+
+/** A cat's meetup history, for its owner only. */
+export async function getCatHistory(catId: number) {
+  await connection();
+  return all<Checkin & { title: string; starts_at: string }>(
+    `SELECT k.meetup_id, k.cat_id, k.mood, k.note, k.created_at, m.title, m.starts_at
+     FROM meetup_checkins k JOIN meetups m ON m.id = k.meetup_id
+     WHERE k.cat_id = ? ORDER BY m.starts_at DESC LIMIT 30`,
+    catId,
+  );
+}
+
+// ---------- lost cats ----------
+
+export type LostCat = {
+  id: number;
+  cat_id: number;
+  cat_name: string;
+  breed: string;
+  owner_id: number;
+  owner_name: string;
+  description: string;
+  last_seen_at: string;
+  lat: number;
+  lng: number;
+  status: "missing" | "found" | "closed";
+  created_at: string;
+  resolved_at: string | null;
+  sightings: number;
+};
+
+const LOST_SELECT = `
+  SELECT l.id, l.cat_id, c.name AS cat_name, c.breed, l.owner_id, o.name AS owner_name, l.description, l.last_seen_at,
+         l.lat, l.lng, l.status, l.created_at, l.resolved_at,
+         (SELECT COUNT(*) FROM lost_cat_sightings s WHERE s.lost_cat_id = l.id) AS sightings
+  FROM lost_cats l JOIN cats c ON c.id = l.cat_id JOIN owners o ON o.id = l.owner_id`;
+
+/** Active alerts within LOST_ALERT_KM of `near`, closest first. Signed-in members only. */
+export async function getLostCatsNear(near: LatLng, viewerId: number) {
+  await connection();
+  const range = geoRanges("l.geohash", near, 4);
+  return all<LostCat>(
+    `${LOST_SELECT}
+     WHERE l.status = 'missing' AND o.suspended_at IS NULL AND ${range.sql}
+       AND l.owner_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
+       AND l.owner_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)
+     LIMIT 200`,
+    ...range.params,
+    viewerId,
+    viewerId,
+  )
+    .map((l) => ({ ...l, distance_km: distanceKm(near, l) }))
+    .filter((l) => l.distance_km <= LOST_ALERT_KM)
+    .sort((a, b) => a.distance_km - b.distance_km);
+}
+
+export async function getLostCat(id: number) {
+  await connection();
+  return get<LostCat & { contact_enc: string | null }>(`${LOST_SELECT.replace("l.resolved_at,", "l.resolved_at, l.contact_enc,")} WHERE l.id = ?`, id);
+}
+
+export async function getOwnerLostCats(ownerId: number) {
+  await connection();
+  return all<LostCat>(`${LOST_SELECT} WHERE l.owner_id = ? ORDER BY l.created_at DESC LIMIT 20`, ownerId);
+}
+
+/** The cat's open alert, if it has one. */
+export async function getOpenLostAlertForCat(catId: number) {
+  await connection();
+  return get<{ id: number }>("SELECT id FROM lost_cats WHERE cat_id = ? AND status = 'missing'", catId);
+}
+
+export type Sighting = { id: number; note: string; lat: number | null; lng: number | null; seen_at: string; created_at: string; reporter_id: number | null; reporter_name: string | null };
+
+export async function getSightings(lostCatId: number) {
+  await connection();
+  return all<Sighting>(
+    `SELECT s.id, s.note, s.lat, s.lng, s.seen_at, s.created_at, s.reporter_id, o.name AS reporter_name
+     FROM lost_cat_sightings s LEFT JOIN owners o ON o.id = s.reporter_id
+     WHERE s.lost_cat_id = ? ORDER BY s.seen_at DESC LIMIT 100`,
+    lostCatId,
+  );
+}
+
+// ---------- development ----------
+
+/** Recent queued emails, for the development mailbox. Never used in production. */
+export async function getDevMailbox() {
+  await connection();
+  return all<{ id: number; payload: string; created_at: string; done_at: string | null; failed_at: string | null; last_error: string | null }>(
+    "SELECT id, payload, created_at, done_at, failed_at, last_error FROM jobs WHERE kind = 'email' ORDER BY id DESC LIMIT 50",
+  ).map((j) => ({ ...j, email: JSON.parse(j.payload) as { to: string; subject: string; text: string } }));
 }

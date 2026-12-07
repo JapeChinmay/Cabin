@@ -5,11 +5,12 @@
 // own, and validates every input on the server. Next.js also rejects actions posted from
 // other origins (CSRF protection).
 
+import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
 import { encryptField } from "./crypto";
 import { TRAIT_KEYS } from "./db";
-import { db, friendPair, getCurrentOwner, nowLocal } from "./data";
+import { db, friendPair, nowLocal } from "./data";
 import { blur, geohash, parseLatLng } from "./geo";
 import {
   burnPasswordCheck,
@@ -23,33 +24,14 @@ import {
   startSession,
   verifyPassword,
 } from "./auth";
+import { isBlockedBetween, promoteWaitlist } from "./notify";
 import { clearRateLimit, rateLimit } from "./rate-limit";
+import { requireOwner, requireVerified, text, transaction } from "./server-utils";
+import { isVaccinationCurrent, shiftStamp } from "./time";
+import { sendVerificationEmail } from "./tokens";
+import { parseMeetupForm } from "./meetup-form";
 
 export type FormState = { error?: string; saved?: boolean; message?: string; values?: Record<string, string> };
-
-function text(form: FormData, key: string, max = 200) {
-  return String(form.get(key) ?? "").trim().slice(0, max);
-}
-
-async function requireOwner() {
-  const owner = await getCurrentOwner();
-  if (!owner) redirect("/signin");
-  return owner;
-}
-
-/** Runs `fn` in a transaction. BEGIN IMMEDIATE takes the write lock up front, so reads inside see a stable state. */
-function transaction<T>(fn: () => T): T {
-  const conn = db();
-  conn.exec("BEGIN IMMEDIATE");
-  try {
-    const result = fn();
-    conn.exec("COMMIT");
-    return result;
-  } catch (e) {
-    conn.exec("ROLLBACK");
-    throw e;
-  }
-}
 
 /**
  * After signing in or out, every page the browser has cached may be wrong
@@ -80,10 +62,16 @@ export async function signUpAction(_: FormState, form: FormData): Promise<FormSt
   const existing = db().prepare("SELECT id FROM owners WHERE email = ?").get(email);
   if (existing) return { error: "An account with this email already exists. Try signing in.", values };
 
-  const result = db()
-    .prepare("INSERT INTO owners (name, city, email, password_hash, token) VALUES (?, ?, ?, ?, ?)")
-    .run(name, city, email, await hashPassword(password), legacyToken());
-  await startSession(Number(result.lastInsertRowid));
+  const hash = await hashPassword(password);
+  const id = transaction(() => {
+    const result = db()
+      .prepare("INSERT INTO owners (name, city, email, password_hash, token) VALUES (?, ?, ?, ?, ?)")
+      .run(name, city, email, hash, legacyToken());
+    const id = Number(result.lastInsertRowid);
+    sendVerificationEmail({ id, name, email });
+    return id;
+  });
+  await startSession(id);
   afterAuthChange("/me?welcome=1");
 }
 
@@ -97,8 +85,8 @@ export async function signInAction(_: FormState, form: FormData): Promise<FormSt
   const ipOk = rateLimit(`signin:ip:${await clientIp()}`, 30, 15 * 60);
   if (!rateLimit(emailKey, 10, 15 * 60) || !ipOk) return { error: SLOW_DOWN, values };
 
-  const owner = db().prepare("SELECT id, password_hash FROM owners WHERE email = ?").get(email) as
-    | { id: number; password_hash: string | null }
+  const owner = db().prepare("SELECT id, password_hash, suspended_at FROM owners WHERE email = ?").get(email) as
+    | { id: number; password_hash: string | null; suspended_at: string | null }
     | undefined;
 
   // Same message, and about the same time, whether the email or the password is wrong,
@@ -109,6 +97,8 @@ export async function signInAction(_: FormState, form: FormData): Promise<FormSt
     return wrong;
   }
   if (!(await verifyPassword(password, owner.password_hash))) return wrong;
+  // Only said after the right password, so it doesn't reveal anything to strangers.
+  if (owner.suspended_at) return { error: "This account has been suspended for breaking Cabin's community rules.", values };
 
   // Upgrade old hashes (scrypt, or weaker Argon2 settings) now that we know the password.
   if (needsRehash(owner.password_hash)) {
@@ -136,22 +126,26 @@ export async function updateProfileAction(_: FormState, form: FormData): Promise
 }
 
 /**
- * Saves where the owner lives, for distances and "nearby". We keep only a point rounded
- * to ~1 km, encrypted. The coarse cell used for searching is stored only while the owner
- * chooses to be discoverable.
+ * Saves where the owner lives, for distances, "nearby" and lost cat alerts. We keep only a
+ * point rounded to ~1 km, encrypted. Coarse cells used for searching are stored only while
+ * the owner chooses to be discoverable or to get alerts.
  */
 export async function updateLocationAction(_: FormState, form: FormData): Promise<FormState> {
   const owner = await requireOwner();
   const point = parseLatLng(form.get("lat"), form.get("lng"));
   if (!point) return { error: "Pick your neighbourhood on the map first." };
   const discoverable = form.get("discoverable") === "on" ? 1 : 0;
+  const lostAlerts = form.get("lost_alerts") === "on" ? 1 : 0;
   const rounded = blur(point);
+  const cell = geohash(rounded, 5);
   db()
-    .prepare("UPDATE owners SET location_enc = ?, location_cell = ?, discoverable = ? WHERE id = ?")
+    .prepare("UPDATE owners SET location_enc = ?, location_cell = ?, discoverable = ?, lost_alerts = ?, alert_cell = ? WHERE id = ?")
     .run(
       encryptField(JSON.stringify(rounded), `owners.location:${owner.id}`),
-      discoverable ? geohash(rounded, 5) : null,
+      discoverable ? cell : null,
       discoverable,
+      lostAlerts,
+      lostAlerts ? cell : null,
       owner.id,
     );
   revalidatePath("/", "layout");
@@ -161,14 +155,16 @@ export async function updateLocationAction(_: FormState, form: FormData): Promis
 export async function clearLocationAction() {
   const owner = await requireOwner();
   db()
-    .prepare("UPDATE owners SET location_enc = NULL, location_cell = NULL, discoverable = 0 WHERE id = ?")
+    .prepare(
+      "UPDATE owners SET location_enc = NULL, location_cell = NULL, discoverable = 0, lost_alerts = 0, alert_cell = NULL WHERE id = ?",
+    )
     .run(owner.id);
   revalidatePath("/", "layout");
 }
 
 // ---------- cats ----------
 
-type CatInput = { name: string; breed: string; age: number | null; notes: string; traits: (number | null)[] };
+type CatInput = { name: string; breed: string; age: number | null; notes: string; vaccinatedOn: string | null; traits: (number | null)[] };
 
 /** Reads and validates the cat form. On error, returns the entered values so the form can refill. */
 function parseCat(form: FormData): { error: FormState } | { cat: CatInput } {
@@ -176,20 +172,26 @@ function parseCat(form: FormData): { error: FormState } | { cat: CatInput } {
   const breed = text(form, "breed", 60);
   const notes = text(form, "notes", 500);
   const ageRaw = text(form, "age_years", 3);
-  const values: Record<string, string> = { name, breed, notes, age_years: ageRaw };
+  const vaccinatedOn = text(form, "vaccinated_on", 10);
+  const values: Record<string, string> = { name, breed, notes, age_years: ageRaw, vaccinated_on: vaccinatedOn };
   for (const k of TRAIT_KEYS) values[k] = text(form, k, 1);
   const age = ageRaw === "" ? null : Number(ageRaw);
 
   if (!name) return { error: { error: "Every cat needs a name.", values } };
   if (age !== null && (!Number.isInteger(age) || age < 0 || age > 30))
     return { error: { error: "Age should be 0–30 years.", values } };
+  if (vaccinatedOn) {
+    const d = new Date(`${vaccinatedOn}T00:00`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(vaccinatedOn) || Number.isNaN(d.getTime()) || d > new Date() || d.getFullYear() < 2000)
+      return { error: { error: "That vaccination date doesn't look right.", values } };
+  }
 
   // Traits are optional; anything outside 1–5 is treated as "not rated".
   const traits = TRAIT_KEYS.map((k) => {
     const n = Number(values[k]);
     return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
   });
-  return { cat: { name, breed, age, notes, traits } };
+  return { cat: { name, breed, age, notes, vaccinatedOn: vaccinatedOn || null, traits } };
 }
 
 /** Signed-in owner, after checking the cat is theirs. */
@@ -204,22 +206,28 @@ export async function updateCatAction(catId: number, _: FormState, form: FormDat
   const owner = await requireOwnCat(catId);
   const parsed = parseCat(form);
   if ("error" in parsed) return parsed.error;
-  const { name, breed, age, notes, traits } = parsed.cat;
+  const { name, breed, age, notes, vaccinatedOn, traits } = parsed.cat;
 
   db()
     .prepare(
-      `UPDATE cats SET name = ?, breed = ?, age_years = ?, notes = ?, ${TRAIT_KEYS.map((k) => `${k} = ?`).join(", ")}
+      `UPDATE cats SET name = ?, breed = ?, age_years = ?, notes = ?, vaccinated_on = ?, ${TRAIT_KEYS.map((k) => `${k} = ?`).join(", ")}
        WHERE id = ? AND owner_id = ?`,
     )
-    .run(name, breed, age, notes, ...traits, catId, owner.id);
+    .run(name, breed, age, notes, vaccinatedOn, ...traits, catId, owner.id);
   revalidatePath("/", "layout");
   redirect(`/cats/${catId}`);
 }
 
 export async function deleteCatAction(catId: number) {
   const owner = await requireOwnCat(catId);
-  // This cat's RSVPs are removed by ON DELETE CASCADE.
-  db().prepare("DELETE FROM cats WHERE id = ? AND owner_id = ?").run(catId, owner.id);
+  transaction(() => {
+    const conn = db();
+    const meetups = (conn.prepare("SELECT meetup_id FROM rsvps WHERE cat_id = ?").all(catId) as { meetup_id: number }[]).map((r) => r.meetup_id);
+    // RSVPs, waitlist places and alerts go with the cat (ON DELETE CASCADE)…
+    conn.prepare("DELETE FROM cats WHERE id = ? AND owner_id = ?").run(catId, owner.id);
+    // …and the spots it held go to cats on the waitlist.
+    for (const m of meetups) promoteWaitlist(conn, m);
+  });
   revalidatePath("/", "layout");
   redirect("/me");
 }
@@ -228,65 +236,66 @@ export async function addCatAction(_: FormState, form: FormData): Promise<FormSt
   const owner = await requireOwner();
   const parsed = parseCat(form);
   if ("error" in parsed) return parsed.error;
-  const { name, breed, age, notes, traits } = parsed.cat;
+  const { name, breed, age, notes, vaccinatedOn, traits } = parsed.cat;
 
   const result = db()
     .prepare(
-      `INSERT INTO cats (owner_id, name, breed, age_years, notes, ${TRAIT_KEYS.join(", ")})
-       VALUES (?, ?, ?, ?, ?, ${TRAIT_KEYS.map(() => "?").join(", ")})`,
+      `INSERT INTO cats (owner_id, name, breed, age_years, notes, vaccinated_on, ${TRAIT_KEYS.join(", ")})
+       VALUES (?, ?, ?, ?, ?, ?, ${TRAIT_KEYS.map(() => "?").join(", ")})`,
     )
-    .run(owner.id, name, breed, age, notes, ...traits);
+    .run(owner.id, name, breed, age, notes, vaccinatedOn, ...traits);
   redirect(`/cats/${result.lastInsertRowid}`);
 }
 
 // ---------- meetups ----------
 
-export async function createMeetupAction(_: FormState, form: FormData): Promise<FormState> {
-  const owner = await requireOwner();
-  const title = text(form, "title", 80);
-  const description = text(form, "description", 1000);
-  const venue = text(form, "venue", 120);
-  const city = text(form, "city", 60);
-  const startsAt = text(form, "starts_at", 16);
-  const maxCats = Number(text(form, "max_cats", 3) || 6);
-  const point = parseLatLng(form.get("lat"), form.get("lng"));
-  const isPrivate = form.get("location_private") === "on" ? 1 : 0;
-  const values = Object.fromEntries(
-    ["title", "description", "venue", "city", "starts_at", "max_cats", "lat", "lng"].map((k) => [k, text(form, k, 1000)]),
-  );
-  if (isPrivate) values.location_private = "on";
-  const fail = (error: string) => ({ error, values });
+const REPEATS = {
+  weekly: { days: 7 },
+  fortnightly: { days: 14 },
+  monthly: { months: 1 },
+} as const;
 
-  if (!rateLimit(`meetup:owner:${owner.id}`, 10, 24 * 60 * 60)) return fail("That's a lot of meetups for one day. Try again tomorrow.");
-  if (!title || !venue || !city) return fail("Title, venue and city are required.");
-  if (!point) return fail("Drop a pin on the map so cats know where to go.");
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)) return fail("Pick a date and time.");
-  if (startsAt < nowLocal()) return fail("That time is in the past.");
-  if (!Number.isInteger(maxCats) || maxCats < 2 || maxCats > 50) return fail("Room for 2–50 cats, please.");
+export async function createMeetupAction(_: FormState, form: FormData): Promise<FormState> {
+  const owner = await requireVerified();
+  const parsed = parseMeetupForm(form);
+  if ("error" in parsed) return parsed.error;
+  const m = parsed.meetup;
+
+  const repeat = text(form, "repeat", 20) as keyof typeof REPEATS | "";
+  const count = repeat && repeat in REPEATS ? Math.min(8, Math.max(2, Number(text(form, "repeat_count", 2)) || 4)) : 1;
+  if (!rateLimit(`meetup:owner:${owner.id}`, 10, 24 * 60 * 60)) {
+    return { error: "That's a lot of meetups for one day. Try again tomorrow." };
+  }
 
   // Public venues: store the exact spot (~1 m). Private homes: everyone sees a point
   // rounded to ~1 km; the exact spot is encrypted and shown only to people going.
-  const exact = { lat: Math.round(point.lat * 1e5) / 1e5, lng: Math.round(point.lng * 1e5) / 1e5 };
-  const shown = isPrivate ? blur(exact) : exact;
+  const shown = m.isPrivate ? blur(m.exact) : m.exact;
+  const seriesId = count > 1 ? randomUUID() : null;
 
-  const id = transaction(() => {
-    const result = db()
-      .prepare(
-        `INSERT INTO meetups (host_id, title, description, venue, city, starts_at, max_cats, lat, lng, geohash, location_private)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(owner.id, title, description, venue, city, startsAt, maxCats, shown.lat, shown.lng, geohash(shown, 7), isPrivate);
-    const id = Number(result.lastInsertRowid);
-    if (isPrivate) {
-      // Needs the row id for the encryption context, so it's a second write in the same transaction.
-      db()
-        .prepare("UPDATE meetups SET exact_location_enc = ? WHERE id = ?")
-        .run(encryptField(JSON.stringify(exact), `meetups.exact_location:${id}`), id);
+  const firstId = transaction(() => {
+    let first = 0;
+    for (let i = 0; i < count; i++) {
+      const startsAt = i === 0 ? m.startsAt : shiftStamp(m.startsAt, repeat === "monthly" ? { months: i } : { days: REPEATS[repeat as "weekly"].days * i });
+      const result = db()
+        .prepare(
+          `INSERT INTO meetups (host_id, title, description, venue, city, starts_at, max_cats, lat, lng, geohash,
+                                location_private, requires_vaccination, series_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(owner.id, m.title, m.description, m.venue, m.city, startsAt, m.maxCats, shown.lat, shown.lng, geohash(shown, 7), m.isPrivate, m.requiresVaccination, seriesId);
+      const id = Number(result.lastInsertRowid);
+      if (m.isPrivate) {
+        // Needs the row id for the encryption context, so it's a second write in the same transaction.
+        db().prepare("UPDATE meetups SET exact_location_enc = ? WHERE id = ?").run(encryptField(JSON.stringify(m.exact), `meetups.exact_location:${id}`), id);
+      }
+      if (i === 0) first = id;
     }
-    return id;
+    return first;
   });
-  redirect(`/meetups/${id}?created=1`);
+  redirect(`/meetups/${firstId}?created=1`);
 }
+
+class RsvpError extends Error {}
 
 export async function rsvpAction(meetupId: number, _: FormState, form: FormData): Promise<FormState> {
   const owner = await requireOwner();
@@ -294,18 +303,27 @@ export async function rsvpAction(meetupId: number, _: FormState, form: FormData)
   if (catIds.length === 0) return { error: "Choose at least one cat to bring." };
 
   const conn = db();
-  const meetup = conn.prepare("SELECT max_cats, starts_at FROM meetups WHERE id = ?").get(meetupId) as
-    | { max_cats: number; starts_at: string }
+  const meetup = conn.prepare("SELECT host_id, max_cats, starts_at, cancelled_at, requires_vaccination FROM meetups WHERE id = ?").get(meetupId) as
+    | { host_id: number; max_cats: number; starts_at: string; cancelled_at: string | null; requires_vaccination: number }
     | undefined;
-  if (!meetup) return { error: "That meetup no longer exists." };
+  if (!meetup || meetup.cancelled_at) return { error: "This meetup has been cancelled." };
   if (meetup.starts_at < nowLocal()) return { error: "This meetup has already started." };
+  if (isBlockedBetween(conn, owner.id, meetup.host_id)) return { error: "You can't join this meetup." };
 
   // Only cats that belong to this owner.
-  const owned = new Set(
-    (conn.prepare("SELECT id FROM cats WHERE owner_id = ?").all(owner.id) as { id: number }[]).map((c) => c.id),
-  );
-  const chosen = catIds.filter((id) => owned.has(id));
+  const mine = conn.prepare("SELECT id, name, vaccinated_on FROM cats WHERE owner_id = ?").all(owner.id) as {
+    id: number;
+    name: string;
+    vaccinated_on: string | null;
+  }[];
+  const chosen = mine.filter((c) => catIds.includes(c.id));
   if (chosen.length === 0) return { error: "Choose at least one of your cats." };
+  if (meetup.requires_vaccination) {
+    const unvaccinated = chosen.filter((c) => !isVaccinationCurrent(c.vaccinated_on));
+    if (unvaccinated.length) {
+      return { error: `This host asks for cats vaccinated in the last year. Add ${unvaccinated.map((c) => c.name).join(" and ")}'s vaccination date on their profile first.` };
+    }
+  }
 
   // Count and insert under one write lock, so two owners can't both take the last spot.
   // If there isn't room, the transaction rolls back and the owner's old RSVP stays as it was.
@@ -313,27 +331,32 @@ export async function rsvpAction(meetupId: number, _: FormState, form: FormData)
     transaction(() => {
       conn.prepare("DELETE FROM rsvps WHERE meetup_id = ? AND owner_id = ?").run(meetupId, owner.id);
       const taken = (conn.prepare("SELECT COUNT(*) AS n FROM rsvps WHERE meetup_id = ?").get(meetupId) as { n: number }).n;
-      if (taken + chosen.length > meetup.max_cats) throw new CapacityError(meetup.max_cats - taken);
+      if (taken + chosen.length > meetup.max_cats) {
+        const left = meetup.max_cats - taken;
+        throw new RsvpError(left > 0 ? `Only ${left} spot(s) left. Bring fewer cats, or join the waitlist.` : "This meetup is full. Join the waitlist and we'll email you if a spot opens up.");
+      }
       const insert = conn.prepare("INSERT INTO rsvps (meetup_id, cat_id, owner_id) VALUES (?, ?, ?)");
-      for (const id of chosen) insert.run(meetupId, id, owner.id);
+      for (const c of chosen) {
+        insert.run(meetupId, c.id, owner.id);
+        conn.prepare("DELETE FROM waitlist WHERE meetup_id = ? AND cat_id = ?").run(meetupId, c.id);
+      }
+      // If they brought fewer cats than before, the freed spots go to the waitlist.
+      promoteWaitlist(conn, meetupId);
     });
   } catch (e) {
-    if (e instanceof CapacityError) return { error: `Only ${e.spotsLeft} spot(s) left.` };
+    if (e instanceof RsvpError) return { error: e.message };
     throw e;
   }
   refresh();
   return { saved: true, message: "Purrfect! You're going. 🐾" };
 }
 
-class CapacityError extends Error {
-  constructor(public spotsLeft: number) {
-    super("Not enough spots left");
-  }
-}
-
 export async function cancelRsvpAction(meetupId: number) {
   const owner = await requireOwner();
-  db().prepare("DELETE FROM rsvps WHERE meetup_id = ? AND owner_id = ?").run(meetupId, owner.id);
+  transaction(() => {
+    db().prepare("DELETE FROM rsvps WHERE meetup_id = ? AND owner_id = ?").run(meetupId, owner.id);
+    promoteWaitlist(db(), meetupId);
+  });
   refresh();
 }
 
@@ -355,6 +378,8 @@ function afterFriendChange() {
 /** Sends a friend request. If they already asked you, this accepts it instead. Safe to repeat. */
 export async function sendFriendRequestAction(otherId: number) {
   const owner = await requireOther(otherId);
+  if (!owner.email_verified_at) redirect("/me?verify=1");
+  if (isBlockedBetween(db(), owner.id, otherId)) return;
   if (!rateLimit(`friend-request:owner:${owner.id}`, 30, 24 * 60 * 60)) return;
   const [low, high] = friendPair(owner.id, otherId);
   transaction(() => {

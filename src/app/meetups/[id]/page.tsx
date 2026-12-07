@@ -4,19 +4,32 @@ import { Suspense } from "react";
 import { CatCard } from "@/components/CatCard";
 import { RsvpForm } from "@/components/forms";
 import { CabinMap } from "@/components/map/CabinMap";
+import { AnnouncementForm, CheckinForm, WaitlistForm } from "@/components/meetup-forms";
+import { ReportButton } from "@/components/ReportButton";
+import { SafetyTips } from "@/components/SafetyTips";
 import { cancelRsvpAction } from "@/lib/actions";
+import { googleCalendarUrl } from "@/lib/calendar";
 import {
+  getAnnouncements,
   getAttendees,
+  getBlockedIds,
+  getBlockStatus,
   getCatsForOwner,
+  getCheckinSummary,
   getCurrentOwner,
   getFriendStatuses,
   getMeetup,
   getMeetupLocationFor,
+  getMyCheckins,
   getOwnerLocation,
+  getSeriesDates,
+  getWaitlist,
   nowLocal,
 } from "@/lib/data";
 import { formatWhen, meetupNotes } from "@/lib/format";
 import { describeDistance, distanceKm } from "@/lib/geo";
+import { leaveWaitlistAction } from "@/lib/meetup-actions";
+import { isVaccinationCurrent, shiftStamp } from "@/lib/time";
 
 export default function MeetupPage({ params, searchParams }: PageProps<"/meetups/[id]">) {
   return (
@@ -25,6 +38,11 @@ export default function MeetupPage({ params, searchParams }: PageProps<"/meetups
     </Suspense>
   );
 }
+
+const STATUS: Record<string, string> = {
+  created: "Pawsome! Your meetup is live. Share the link with cat friends. 🎉",
+  updated: "Saved. If you changed the time or place, everyone going has been emailed.",
+};
 
 async function MeetupDetail({
   params,
@@ -37,36 +55,75 @@ async function MeetupDetail({
   if (!Number.isInteger(id)) notFound();
   const [meetup, attendees, owner] = await Promise.all([getMeetup(id), getAttendees(id), getCurrentOwner()]);
   if (!meetup) notFound();
-  const justCreated = (await searchParams).created === "1";
+  const query = await searchParams;
+  const status = Object.keys(STATUS).find((k) => query[k] === "1");
 
+  const now = nowLocal();
   const spots = meetup.max_cats - meetup.cat_count;
-  const isPast = meetup.starts_at < nowLocal();
-  const [myCats, place, myLocation, friendStatus] = await Promise.all([
+  const isPast = meetup.starts_at < now;
+  const cancelled = !!meetup.cancelled_at;
+  const isHost = owner?.id === meetup.host_id;
+  const [myCats, place, myLocation, friendStatus, waitlist, seriesDates, blockedIds, hostBlock] = await Promise.all([
     owner ? getCatsForOwner(owner.id) : [],
     getMeetupLocationFor(meetup, owner?.id ?? null),
     owner ? getOwnerLocation(owner.id) : null,
     owner ? getFriendStatuses(owner.id) : new Map(),
+    getWaitlist(id),
+    getSeriesDates(meetup.series_id, id),
+    owner ? getBlockedIds(owner.id) : new Set<number>(),
+    owner && !isHost ? getBlockStatus(owner.id, meetup.host_id) : null,
   ]);
   const going = attendees.filter((a) => a.owner_id === owner?.id).map((a) => a.id);
+  const isGoing = going.length > 0;
+  const canSeeUpdates = isHost || isGoing;
+  const [announcements, myCheckins, checkinSummary] = await Promise.all([
+    canSeeUpdates ? getAnnouncements(id) : [],
+    owner && isGoing && isPast ? getMyCheckins(id, owner.id) : [],
+    isHost && isPast ? getCheckinSummary(id) : null,
+  ]);
+
+  const myWaiting = waitlist.filter((w) => w.owner_id === owner?.id);
+  const waitable = myCats.filter((c) => !going.includes(c.id) && !myWaiting.some((w) => w.cat_id === c.id));
   const friendsGoing = new Set(attendees.filter((a) => friendStatus.get(a.owner_id) === "friends").map((a) => a.owner_name));
+  const blockedGoing = new Set(attendees.filter((a) => blockedIds.has(a.owner_id)).map((a) => a.owner_name));
+  const hostBlocked = !!hostBlock && (hostBlock.iBlocked || hostBlock.blockedMe);
+  const unvaccinated = meetup.requires_vaccination ? myCats.filter((c) => !isVaccinationCurrent(c.vaccinated_on)) : [];
   // Heads-ups for the viewer's own cats, so they can decide who to bring.
   const myCautions = myCats
     .map((c) => ({ name: c.name, notes: meetupNotes(c).filter((n) => n.tone === "caution") }))
     .filter((c) => c.notes.length > 0);
+  // Check-ins open once the meetup has started, for a week.
+  const checkinOpen = isPast && !cancelled && now <= shiftStamp(meetup.starts_at, { days: 7 });
 
   return (
     <div className="grid gap-8 md:grid-cols-[1.5fr_1fr]">
       <article className="space-y-6">
-        <Link href="/meetups" className="text-sm font-semibold text-muted transition hover:text-primary">
-          ← All meetups
-        </Link>
-        {justCreated && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link href="/meetups" className="text-sm font-semibold text-muted transition hover:text-primary">
+            ← All meetups
+          </Link>
+          {isHost && !cancelled && !isPast && (
+            <Link href={`/meetups/${id}/edit`} className="btn-ghost py-1.5 text-sm">
+              ✏️ Edit or cancel
+            </Link>
+          )}
+        </div>
+        {status && !cancelled && (
           <p role="status" className="animate-pop rounded-2xl bg-good-soft px-4 py-3 font-semibold text-good">
-            Pawsome! Your meetup is live. Share the link with cat friends. 🎉
+            {STATUS[status]}
+          </p>
+        )}
+        {cancelled && (
+          <p role="status" className="rounded-2xl border border-caution/40 bg-caution-soft px-4 py-3 font-semibold text-caution">
+            🚫 This meetup was cancelled. Everyone going was emailed.
           </p>
         )}
         <header className="animate-fade-up space-y-3">
-          <span className="chip-lavender">📅 {formatWhen(meetup.starts_at)}</span>
+          <div className="flex flex-wrap gap-2">
+            <span className={cancelled ? "chip-caution line-through" : "chip-lavender"}>📅 {formatWhen(meetup.starts_at)}</span>
+            {meetup.series_id && <span className="chip-lavender">🔁 Repeating</span>}
+            {meetup.requires_vaccination ? <span className="chip">💉 Vaccinated cats only</span> : null}
+          </div>
           <h1 className="text-4xl font-extrabold sm:text-5xl">{meetup.title}</h1>
           <p className="text-muted">
             📍 {meetup.venue}, {meetup.city} · hosted by{" "}
@@ -74,9 +131,62 @@ async function MeetupDetail({
               {meetup.host_name}
             </Link>
           </p>
+          {!cancelled && !isPast && (
+            <p className="flex flex-wrap gap-3 text-sm">
+              <a href={`/meetups/${id}/calendar`} className="link" download>
+                📆 Add to calendar (.ics)
+              </a>
+              <a href={googleCalendarUrl(meetup, !!place?.exact)} className="link" target="_blank" rel="noreferrer">
+                Google Calendar ↗
+              </a>
+            </p>
+          )}
         </header>
         {meetup.description && (
           <p className="card animate-fade-up whitespace-pre-line text-[17px] leading-relaxed [animation-delay:100ms]">{meetup.description}</p>
+        )}
+
+        {canSeeUpdates && !cancelled && (announcements.length > 0 || (isHost && !isPast)) && (
+          <section className="card space-y-3" aria-labelledby="updates">
+            <h2 id="updates" className="text-2xl font-bold">📣 Updates from the host</h2>
+            {announcements.length === 0 ? (
+              <p className="text-sm text-muted">No updates yet. Anything you post here is emailed to everyone going.</p>
+            ) : (
+              <ul className="space-y-2">
+                {announcements.map((a) => (
+                  <li key={a.id} className="rounded-2xl bg-lavender-soft/60 p-3 text-sm">
+                    <p className="whitespace-pre-line">{a.body}</p>
+                    <p className="mt-1 text-xs text-muted">{a.created_at} UTC</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {isHost && !isPast && <AnnouncementForm meetupId={id} />}
+          </section>
+        )}
+
+        {owner && isGoing && checkinOpen && (
+          <section id="checkin" className="card scroll-mt-24 space-y-3">
+            <p className="eyebrow">Private check-in</p>
+            <h2 className="text-2xl font-bold">How did it go? 🐾</h2>
+            <CheckinForm
+              meetupId={id}
+              cats={myCats.filter((c) => going.includes(c.id)).map((c) => ({ id: c.id, name: c.name }))}
+              previous={myCheckins}
+            />
+          </section>
+        )}
+
+        {checkinSummary && Object.values(checkinSummary).some((n) => n > 0) && (
+          <section className="card space-y-2">
+            <h2 className="text-xl font-bold">How the cats felt</h2>
+            <p className="text-sm text-muted">From owners&apos; private check-ins. Counts only, no names.</p>
+            <p className="flex flex-wrap gap-2">
+              <span className="chip">😻 {checkinSummary.loved} loved it</span>
+              <span className="chip-lavender">😺 {checkinSummary.okay} okay</span>
+              <span className="chip-caution">😿 {checkinSummary.stressed} stressed</span>
+            </p>
+          </section>
         )}
 
         {place && (
@@ -112,10 +222,16 @@ async function MeetupDetail({
             <h2 className="text-2xl font-bold">Who&apos;s coming</h2>
             <span className="chip">
               {meetup.cat_count} of {meetup.max_cats} cats
+              {waitlist.length > 0 && ` · ${waitlist.length} waiting`}
             </span>
           </div>
           {friendsGoing.size > 0 && (
             <p className="mb-3 text-sm font-semibold text-lavender">💜 Your friends {[...friendsGoing].join(", ")} will be there.</p>
+          )}
+          {blockedGoing.size > 0 && (
+            <p className="mb-3 rounded-2xl bg-caution-soft px-3 py-2 text-sm font-semibold text-caution">
+              ⛔ Heads up: {[...blockedGoing].join(", ")}, who you blocked, is going.
+            </p>
           )}
           {attendees.length === 0 ? (
             <p className="card text-center text-muted">No cats yet. Be the first, it&apos;ll be pawsome! 🐾</p>
@@ -126,24 +242,83 @@ async function MeetupDetail({
               ))}
             </div>
           )}
+          {isHost && waitlist.length > 0 && (
+            <p className="mt-3 text-sm text-muted">
+              ⏳ Waitlist, in order: {waitlist.map((w) => `${w.cat_name} (${w.owner_name})`).join(", ")}
+            </p>
+          )}
         </section>
+
+        {seriesDates.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-xl font-bold">🔁 More dates</h2>
+            <ul className="flex flex-wrap gap-2">
+              {seriesDates.map((d) => (
+                <li key={d.id}>
+                  <Link href={`/meetups/${d.id}`} className="chip-lavender hover:opacity-80">
+                    {formatWhen(d.starts_at)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted">Each date has its own RSVP.</p>
+          </section>
+        )}
+
+        {!cancelled && !isPast && <SafetyTips />}
+
+        {owner && !isHost && (
+          <div className="flex justify-end">
+            <ReportButton targetType="meetup" targetId={id} label="Report this meetup" />
+          </div>
+        )}
       </article>
 
       <aside className="card h-fit animate-fade-up space-y-4 [animation-delay:150ms] md:sticky md:top-24">
         <h2 className="text-xl font-bold">Join this meetup</h2>
         <p className="text-sm text-muted">
-          {isPast ? "This meetup has already happened." : spots > 0 ? `${spots} spot(s) left` : "This meetup is full. Fur real."}
+          {cancelled
+            ? "This meetup was cancelled."
+            : isPast
+              ? "This meetup has already happened."
+              : spots > 0
+                ? `${spots} spot${spots === 1 ? "" : "s"} left`
+                : "This meetup is full. Fur real. Join the waitlist and we'll email you if a spot opens."}
         </p>
-        {isPast ? null : !owner ? (
+        {cancelled || isPast ? (
+          isPast && isGoing && checkinOpen ? (
+            <a href="#checkin" className="btn w-full">
+              Check in: how did it go?
+            </a>
+          ) : null
+        ) : !owner ? (
           <Link href="/signin" className="btn w-full">
             Sign in to RSVP
           </Link>
+        ) : isHost ? (
+          <p className="text-sm">You&apos;re hosting. 🎉 Post updates on the left, or edit the details.</p>
+        ) : hostBlocked ? (
+          <p className="text-sm text-muted">You can&apos;t join this meetup.</p>
         ) : myCats.length === 0 ? (
           <Link href="/cats/new" className="btn w-full">
             Add a cat to RSVP
           </Link>
         ) : (
           <>
+            {meetup.requires_vaccination && unvaccinated.length > 0 ? (
+              <p className="rounded-2xl bg-caution-soft p-3 text-sm">
+                💉 The host only welcomes cats vaccinated in the last year.{" "}
+                {unvaccinated.map((c, i) => (
+                  <span key={c.id}>
+                    {i > 0 && ", "}
+                    <Link href={`/cats/${c.id}/edit`} className="link">
+                      {c.name}
+                    </Link>
+                  </span>
+                ))}{" "}
+                {unvaccinated.length === 1 ? "needs" : "need"} a recent vaccination date first.
+              </p>
+            ) : null}
             {myCautions.length > 0 && (
               <ul className="space-y-1.5 rounded-2xl bg-caution-soft p-4 text-sm">
                 {myCautions.map((c) => (
@@ -153,12 +328,26 @@ async function MeetupDetail({
                 ))}
               </ul>
             )}
-            <RsvpForm meetupId={meetup.id} cats={myCats.map((c) => ({ id: c.id, name: c.name }))} going={going} />
-            {going.length > 0 && (
+            {(spots > 0 || isGoing) && (
+              <RsvpForm meetupId={meetup.id} cats={myCats.map((c) => ({ id: c.id, name: c.name }))} going={going} />
+            )}
+            {isGoing && (
               <form action={cancelRsvpAction.bind(null, meetup.id)}>
                 <button className="text-xs text-muted hover:text-primary">Cancel my RSVP</button>
               </form>
             )}
+            {myWaiting.length > 0 && (
+              <div className="space-y-1 rounded-2xl bg-lavender-soft/60 p-3 text-sm">
+                <p>
+                  ⏳ On the waitlist: <strong>{myWaiting.map((w) => w.cat_name).join(", ")}</strong> (
+                  {myWaiting.map((w) => `#${waitlist.indexOf(w) + 1}`).join(", ")} in line)
+                </p>
+                <form action={leaveWaitlistAction.bind(null, meetup.id)}>
+                  <button className="text-xs text-muted hover:text-primary">Leave the waitlist</button>
+                </form>
+              </div>
+            )}
+            {spots <= 0 && waitable.length > 0 && <WaitlistForm meetupId={meetup.id} cats={waitable.map((c) => ({ id: c.id, name: c.name }))} />}
           </>
         )}
       </aside>

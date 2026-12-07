@@ -25,6 +25,9 @@ export async function UserNav() {
       <Link href="/nearby" className={navLink}>
         Nearby
       </Link>
+      <Link href="/lost" className={navLink}>
+        Lost cats
+      </Link>
       <Link href="/friends" className={navLink}>
         Friends
         {requests > 0 && (
@@ -36,6 +39,11 @@ export async function UserNav() {
           </span>
         )}
       </Link>
+      {owner.is_admin && (
+        <Link href="/admin" className={navLink}>
+          Moderation
+        </Link>
+      )}
       <Link href="/meetups/new" className="btn-ghost hidden py-1.5 lg:inline-flex">
         Host a meetup
       </Link>

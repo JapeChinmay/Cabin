@@ -12,7 +12,11 @@ export function MeetupCard({ meetup, index = 0, distance }: { meetup: Meetup; in
     >
       <div className="flex items-start justify-between gap-3">
         <span className="chip-lavender">📅 {formatWhen(meetup.starts_at)}</span>
-        <span className={spots > 0 ? "chip" : "chip-caution"}>{spots > 0 ? `${spots} spots left` : "Full"}</span>
+        {meetup.cancelled_at ? (
+          <span className="chip-caution">Cancelled</span>
+        ) : (
+          <span className={spots > 0 ? "chip" : "chip-caution"}>{spots > 0 ? `${spots} spots left` : "Full · waitlist"}</span>
+        )}
       </div>
       <h3 className="mt-4 text-xl font-bold leading-snug">
         <Link href={`/meetups/${meetup.id}`} className="after:absolute after:inset-0 group-hover:text-primary">

@@ -20,7 +20,7 @@ Only the latest version on the `main` branch gets security fixes.
 
 These are already on the roadmap, so there's no need to report them:
 
-- No email verification or password reset yet
 - The Content Security Policy still allows inline scripts (Next.js streams page data with them)
 - Rate limiting by IP trusts `X-Forwarded-For`, so run Cabin behind a proxy that sets it
-- No blocking or reporting of other users yet
+- Vaccination dates are declared by owners and not checked against vet records
+- No two-factor authentication yet

@@ -22,6 +22,7 @@ export default function NewMeetupPage() {
 async function Form() {
   const owner = await getCurrentOwner();
   if (!owner) redirect("/signin");
+  if (!owner.email_verified_at) redirect("/me?verify=1"); // hosting needs a confirmed email
   await connection(); // nowLocal() reads the clock, so render per request
   const near = await getOwnerLocation(owner.id);
   return <MeetupForm defaultCity={owner.city} minStart={nowLocal()} near={near} />;

@@ -3,8 +3,12 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CatAvatar } from "@/components/CatGlyph";
 import { MeetupCard } from "@/components/MeetupCard";
+import { ReportButton } from "@/components/ReportButton";
 import { MeetupNotes, TraitScales, TraitsFootnote } from "@/components/Traits";
-import { getCat, getCatsForOwner, getCurrentOwner, getMeetupsForCat } from "@/lib/data";
+import { VaccinationBadge } from "@/components/VaccinationBadge";
+import { getCat, getCatHistory, getCatsForOwner, getCurrentOwner, getMeetupsForCat, getOpenLostAlertForCat } from "@/lib/data";
+
+const MOOD_LABEL = { stressed: "😿 Found it stressful", okay: "😺 Was okay", loved: "😻 Loved it" } as const;
 
 export default function CatProfilePage({ params }: PageProps<"/cats/[id]">) {
   return (
@@ -19,9 +23,14 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
   if (!Number.isInteger(id)) notFound();
   const [cat, viewer] = await Promise.all([getCat(id), getCurrentOwner()]);
   if (!cat) notFound();
-  const [meetups, siblings] = await Promise.all([getMeetupsForCat(cat.id), getCatsForOwner(cat.owner_id)]);
-  const housemates = siblings.filter((c) => c.id !== cat.id);
   const isMine = viewer?.id === cat.owner_id;
+  const [meetups, siblings, lostAlert, history] = await Promise.all([
+    getMeetupsForCat(cat.id),
+    getCatsForOwner(cat.owner_id),
+    getOpenLostAlertForCat(cat.id),
+    isMine ? getCatHistory(cat.id) : Promise.resolve([]),
+  ]);
+  const housemates = siblings.filter((c) => c.id !== cat.id);
 
   return (
     <div className="space-y-8">
@@ -30,11 +39,28 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
           ← {cat.owner_name}&apos;s cats
         </Link>
         {isMine && (
-          <Link href={`/cats/${cat.id}/edit`} className="btn-ghost">
-            ✏️ Edit profile
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {!lostAlert && (
+              <Link href={`/lost/new?cat=${cat.id}`} className="btn-ghost text-caution">
+                🚨 Report lost
+              </Link>
+            )}
+            <Link href={`/cats/${cat.id}/edit`} className="btn-ghost">
+              ✏️ Edit profile
+            </Link>
+          </div>
         )}
       </div>
+
+      {lostAlert && viewer && (
+        <Link
+          href={`/lost/${lostAlert.id}`}
+          className="flex items-center justify-between gap-3 rounded-3xl border border-caution/40 bg-caution/10 p-4 font-semibold text-caution"
+        >
+          <span>🚨 {cat.name} is missing. {isMine ? "See your alert and sightings." : "Have you seen them?"}</span>
+          <span aria-hidden>→</span>
+        </Link>
+      )}
 
       {/* Header */}
       <section className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-primary-soft via-canvas to-lavender-soft p-8 sm:p-10">
@@ -50,6 +76,9 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            <div className="mt-3 flex justify-center sm:justify-start">
+              <VaccinationBadge vaccinatedOn={cat.vaccinated_on} showMissing={isMine} />
+            </div>
             <p className="mt-3 text-sm">
               Lives with{" "}
               <Link href={`/owners/${cat.owner_id}`} className="link">
@@ -100,6 +129,26 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
         </section>
       )}
 
+      {isMine && history.length > 0 && (
+        <section className="card space-y-3">
+          <div>
+            <p className="eyebrow">Only you can see this</p>
+            <h2 className="mt-1 text-2xl font-bold">{cat.name}&apos;s meetup diary</h2>
+          </div>
+          <ul className="divide-y divide-line">
+            {history.map((h) => (
+              <li key={h.meetup_id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
+                <Link href={`/meetups/${h.meetup_id}`} className="font-semibold hover:text-primary">
+                  {h.title} <span className="font-normal text-muted">· {h.starts_at.slice(0, 10)}</span>
+                </Link>
+                <span>{MOOD_LABEL[h.mood]}</span>
+                {h.note && <p className="w-full text-muted">“{h.note}”</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {housemates.length > 0 && (
         <section>
           <h2 className="mb-4 text-2xl font-bold">Lives with</h2>
@@ -114,6 +163,12 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
             ))}
           </ul>
         </section>
+      )}
+
+      {viewer && !isMine && (
+        <div className="flex justify-end">
+          <ReportButton targetType="cat" targetId={cat.id} label="Report this profile" />
+        </div>
       )}
     </div>
   );

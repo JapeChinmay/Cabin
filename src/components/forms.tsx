@@ -15,7 +15,9 @@ import {
 } from "@/lib/actions";
 import type { TraitKey } from "@/lib/db";
 import type { LatLng } from "@/lib/geo";
+import { updateMeetupAction } from "@/lib/meetup-actions";
 import { LocationPicker } from "./map/LocationPicker";
+import { SafetyTips } from "./SafetyTips";
 import { FELINE_FIVE_CITATION, TRAITS } from "@/lib/format";
 
 function ErrorNote({ state }: { state: FormState }) {
@@ -92,6 +94,9 @@ export function SignInForm() {
         <input className="input" id="email" name="email" type="email" required autoComplete="email" defaultValue={state.values?.email} key={state.values?.email} />
       </div>
       <PasswordField autoComplete="current-password" />
+      <p className="-mt-2 text-right text-xs">
+        <Link href="/forgot-password" className="link">Forgot password?</Link>
+      </p>
       <ErrorNote state={state} />
       <button className="btn w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
@@ -132,7 +137,7 @@ export function ProfileForm({ name, city, bio }: { name: string; city: string; b
   );
 }
 /** Form values as strings, keyed by input name. */
-export type CatFormValues = Partial<Record<"name" | "breed" | "age_years" | "notes" | TraitKey, string>>;
+export type CatFormValues = Partial<Record<"name" | "breed" | "age_years" | "notes" | "vaccinated_on" | TraitKey, string>>;
 
 /** Creates a cat, or edits one when `catId` and `initial` are given. */
 export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormValues }) {
@@ -220,6 +225,16 @@ export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormV
         </p>
       </fieldset>
 
+      <fieldset className="rule space-y-2 pt-5">
+        <legend className="mb-1 pt-5 text-lg font-bold font-display">💉 Health <span className="text-sm font-normal text-muted">(optional)</span></legend>
+        <label className="label" htmlFor="vaccinated_on">Date of last core vaccination</label>
+        <input className="input max-w-xs" id="vaccinated_on" name="vaccinated_on" type="date" defaultValue={v.vaccinated_on} />
+        <p className="text-xs text-muted">
+          You fill this in yourself, nobody checks it. Some hosts only welcome cats vaccinated in the last year, so it helps to
+          keep it up to date.
+        </p>
+      </fieldset>
+
       <fieldset className="rule pt-5">
         <legend className="mb-2 pt-5 text-lg font-bold font-display">💬 Anything else?</legend>
         <label className="sr-only" htmlFor="notes">Notes for other owners</label>
@@ -242,19 +257,32 @@ export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormV
   );
 }
 
+export type MeetupFormValues = Partial<
+  Record<"title" | "description" | "venue" | "city" | "starts_at" | "max_cats" | "lat" | "lng" | "location_private" | "requires_vaccination", string>
+>;
+
+/** Creates a meetup, or edits one when `meetupId` and `initial` are given. */
 export function MeetupForm({
   defaultCity,
   minStart,
   near,
+  meetupId,
+  initial,
 }: {
   defaultCity: string;
   minStart: string;
   near?: LatLng | null;
+  meetupId?: number;
+  initial?: MeetupFormValues;
 }) {
-  const [state, action, pending] = useActionState(createMeetupAction, {});
+  const [state, action, pending] = useActionState(
+    meetupId ? updateMeetupAction.bind(null, meetupId) : createMeetupAction,
+    {} as FormState,
+  );
   // After a failed save, refill what was typed.
-  const v = state.values ?? {};
+  const v: Record<string, string | undefined> = state.values ?? initial ?? {};
   const picked = v.lat && v.lng ? { lat: Number(v.lat), lng: Number(v.lng) } : null;
+  const [repeat, setRepeat] = useState(v.repeat ?? "");
   return (
     <form action={action} className="card space-y-5">
       <div>
@@ -284,6 +312,27 @@ export function MeetupForm({
         </div>
       </div>
 
+      {!meetupId && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="repeat">Repeats</label>
+            <select className="input" id="repeat" name="repeat" value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+              <option value="">Just once</option>
+              <option value="weekly">Every week</option>
+              <option value="fortnightly">Every 2 weeks</option>
+              <option value="monthly">Every month</option>
+            </select>
+          </div>
+          {repeat && (
+            <div>
+              <label className="label" htmlFor="repeat_count">How many dates?</label>
+              <input className="input" id="repeat_count" name="repeat_count" type="number" min={2} max={8} defaultValue={v.repeat_count ?? 4} />
+              <p className="mt-1 text-xs text-muted">Each date is its own meetup, so you can change or cancel one on its own.</p>
+            </div>
+          )}
+        </div>
+      )}
+
       <fieldset className="space-y-3">
         <legend className="label">Where is it?</legend>
         {/* Starts near the host's neighbourhood when we know it. */}
@@ -297,16 +346,26 @@ export function MeetupForm({
         </label>
       </fieldset>
 
+      <label className="flex items-start gap-3 rounded-2xl bg-good-soft/60 p-3 text-sm">
+        <input type="checkbox" name="requires_vaccination" defaultChecked={v.requires_vaccination === "on"} className="mt-1 accent-[var(--color-primary)]" />
+        <span>
+          <strong>Only cats vaccinated in the last year.</strong> Owners must add a vaccination date to their cat&apos;s profile
+          to RSVP. Owners fill this in themselves, so it&apos;s a promise, not a proof.
+        </span>
+      </label>
+
+      <SafetyTips compact />
+
       <ErrorNote state={state} />
       <button className="btn w-full" disabled={pending}>
-        {pending ? "Setting up the scratching posts…" : "Create meetup"}
+        {pending ? "Setting up the scratching posts…" : meetupId ? "Save changes" : "Create meetup"}
       </button>
     </form>
   );
 }
 
 /** Where the owner lives (rounded and encrypted) and whether nearby owners can find them. */
-export function LocationForm({ initial, discoverable }: { initial: LatLng | null; discoverable: boolean }) {
+export function LocationForm({ initial, discoverable, lostAlerts }: { initial: LatLng | null; discoverable: boolean; lostAlerts: boolean }) {
   const [state, action, pending] = useActionState(updateLocationAction, {});
   return (
     <form action={action} className="space-y-4">
@@ -316,6 +375,13 @@ export function LocationForm({ initial, discoverable }: { initial: LatLng | null
         <span>
           <strong>Let nearby cat people find me.</strong> They&apos;ll see your name, your cats and roughly how far away you
           are (like &ldquo;about 3 km&rdquo;), never where you live. You need this on to see others nearby too.
+        </span>
+      </label>
+      <label className="flex items-start gap-3 rounded-2xl bg-caution/10 p-3 text-sm">
+        <input type="checkbox" name="lost_alerts" defaultChecked={lostAlerts} className="mt-1 accent-[var(--color-primary)]" />
+        <span>
+          <strong>🚨 Email me about lost cats near me.</strong> When a cat goes missing within about 10 km, we&apos;ll email you so
+          you can keep an eye out. Nobody sees that you signed up.
         </span>
       </label>
       <ErrorNote state={state} />

@@ -34,7 +34,8 @@ Every pull request runs lint, typecheck and a production build automatically (se
 ## Code conventions
 
 - **Reads** go in `src/lib/data.ts`. Each function calls `await connection()` first, so data is fetched per request rather than baked into a prerendered page.
-- **Writes** go in `src/lib/actions.ts` as Server Actions. Server Actions can be called directly over HTTP, so validate every input and check who is signed in and what they own.
+- **Writes** are Server Actions in `src/lib/*-actions.ts` and `src/lib/actions.ts`. Server Actions can be called directly over HTTP, so validate every input and check who is signed in and what they own. Every function exported from a `"use server"` file becomes an endpoint, so put helpers in plain modules (like `meetup-form.ts`).
+- **Emails** are queued with `queueEmail` inside the same transaction as the change (see `src/lib/notify.ts`), never sent directly from an action.
 - **Schema changes** go in `src/lib/db.ts` as a new entry at the end of `MIGRATIONS`. Never edit a migration that has been released. Add constraints and indexes for new tables.
 - **Sensitive data** (anything that could locate or identify someone) is minimised first, then encrypted with `encryptField` from `src/lib/crypto.ts`. Never select encrypted columns in shared queries.
 - **Map popups and other DOM built outside React** must use `textContent`, never HTML strings.
