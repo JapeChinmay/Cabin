@@ -18,7 +18,7 @@ Cabin is an open-source web app that helps cat owners find each other nearby and
 - **Cat people nearby:** if you choose to be found, see other owners within 15 km and roughly how far away they are. Nobody's home is ever shown.
 - **Friends:** send, accept and decline friend requests, and see which meetups your friends are going to. There is no chat, on purpose.
 - **Cat care guide:** a friendly, shelter-style guide for new cat parents (`/guide`), with sources.
-- **Lost cat alerts:** post an alert for a missing cat with where it was last seen. Members within 10 km who opted in get an email; anyone signed in can add sightings (with an optional map pin), and the owner is emailed each time. Mark the cat found and everyone who helped hears the good news.
+- **Lost cat alerts:** post an alert for a missing cat with where it was last seen. Members within 10 km who opted in get an email; anyone signed in can post sightings (with an optional map pin) and updates, reply to each other, like posts and share a link to any post, and the owner is emailed about every new post. Mark the cat found and everyone who helped hears the good news.
 - **Running meetups:** hosts can edit or cancel (one date or a whole series), set up weekly, fortnightly or monthly meetups, and post one-way updates that are emailed to everyone going. Full meetups have a first-come waitlist that fills free spots automatically. Attendees get a reminder the day before, can add the meetup to their calendar (.ics or Google Calendar), and get a private "how did your cat do?" check-in afterwards that builds a meetup diary for each cat.
 - **Trust and safety:** email verification (needed to host, send friend requests or post alerts), password reset, blocking, reporting of people, cats, meetups and alerts, a moderation queue at `/admin` with an audit log, meetup safety tips, and owner-declared vaccination dates that hosts can require.
 
@@ -60,6 +60,9 @@ Without these, email and password sign-in still works and the Google button expl
 Set `CABIN_ENCRYPTION_KEY` (generate one with `openssl rand -base64 32`) and keep it safe: without it, encrypted locations can't be read. Set `SMTP_URL`, `EMAIL_FROM` and `APP_URL` so emails can be sent, and `CABIN_ADMIN_EMAILS` to name your moderators. OpenStreetMap's free map tiles and address search are meant for light use, so a busy site should set `NEXT_PUBLIC_MAP_TILE_URL` and `NOMINATIM_URL` to other providers. See `.env.example`.
 
 ### Emails in development
+
+> [!WARNING]
+> **Email delivery isn't set up yet.** The emails are written and queued, but the project has no SMTP server yet and they haven't been tested in real inboxes. Until that's done, use the dev mailbox described below. See [CONTRIBUTING.md](CONTRIBUTING.md#️-email-is-still-being-set-up) for the full list of emails and what to watch out for.
 
 Without `SMTP_URL`, Cabin prints emails to the server console and lists them at [localhost:3000/dev/mailbox](http://localhost:3000/dev/mailbox), so you can click verification and reset links. Emails go through an outbox table and a small background worker (`src/lib/worker.ts`) that retries failures. The worker also sends meetup reminders and check-ins.
 
@@ -143,6 +146,7 @@ Any behavioural claim in the UI should link to its source.
 These are good places to contribute:
 
 - [x] Password reset and email verification
+- [ ] Production email: set up SMTP and check every email in real inboxes (#11)
 - [ ] Cat photos
 - [x] Edit and delete cats and meetups (profiles: account deletion still to do)
 - [x] Meetup reminders, host updates, waitlists and check-ins
