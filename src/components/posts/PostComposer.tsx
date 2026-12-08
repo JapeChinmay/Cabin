@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import type { FormState } from "@/lib/actions";
 import type { LatLng } from "@/lib/geo";
 import { createLostPostAction } from "@/lib/post-actions";
@@ -96,6 +96,8 @@ function Fields({
   const [body, setBody] = useState(initialBody);
   const [kind, setKind] = useState<PostKind>(defaultKind);
   const [spot, setSpot] = useState(false);
+  const bodyId = useId();
+  const limitId = `${bodyId}-limit`;
   const used = postLength(body);
   const over = used > POST_MAX;
   const empty = body.trim().length === 0;
@@ -114,12 +116,14 @@ function Fields({
           <input type="hidden" name="kind" value={kind} />
         </div>
       )}
-      <label className="sr-only" htmlFor={`post-body-${reply ? "reply" : "top"}`}>
+      <label className="sr-only" htmlFor={bodyId}>
         {reply ? "Your reply" : "Your post"}
       </label>
       <textarea
-        id={`post-body-${reply ? "reply" : "top"}`}
+        id={bodyId}
         name="body"
+        aria-describedby={limitId}
+        aria-invalid={over || undefined}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
@@ -132,6 +136,11 @@ function Fields({
         placeholder={placeholder ?? (reply ? "Post your reply" : sighting ? `Where and when did you see ${catName}?` : "Share a tip or an update")}
         className="block max-h-80 min-h-12 w-full resize-none bg-transparent py-2 text-[17px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted"
       />
+
+      <p id={limitId} className="sr-only">Maximum {POST_MAX} characters.</p>
+      <p role="status" aria-atomic="true" className="sr-only">
+        {counterAnnouncement(POST_MAX - used)}
+      </p>
 
       {sighting && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -175,6 +184,17 @@ function KindPill({ active, onClick, children }: { active: boolean; onClick: () 
   );
 }
 
+// Announce milestones rather than interrupting screen readers after every keystroke.
+function counterAnnouncement(left: number) {
+  if (left < 0) return `Over the ${POST_MAX}-character limit.`;
+  if (left === 0) return "Character limit reached.";
+  if (left === 1) return "1 character left.";
+  if (left <= 5) return "5 or fewer characters left.";
+  if (left <= 10) return "10 or fewer characters left.";
+  if (left <= 20) return "20 or fewer characters left.";
+  return "";
+}
+
 /** A ring that fills as you type; shows the characters left near the end, and goes red past it. */
 function CharCounter({ used }: { used: number }) {
   const left = POST_MAX - used;
@@ -184,7 +204,7 @@ function CharCounter({ used }: { used: number }) {
   const color = left < 0 ? "#d0312d" : left <= 20 ? "#b7701a" : "var(--color-primary)";
   const big = left <= 20;
   return (
-    <span className="inline-flex items-center gap-1.5" aria-live="polite">
+    <span className="inline-flex items-center gap-1.5">
       <svg viewBox="0 0 24 24" className={`transition-all ${big ? "h-7 w-7" : "h-5 w-5"}`} aria-hidden>
         <circle cx="12" cy="12" r={r} fill="none" stroke="var(--color-line)" strokeWidth="2.5" />
         <circle
@@ -202,7 +222,7 @@ function CharCounter({ used }: { used: number }) {
         />
       </svg>
       {big && (
-        <span className={`text-xs font-semibold tabular-nums ${left < 0 ? "text-[#d0312d]" : "text-caution"}`}>{left}</span>
+        <span aria-hidden className={`text-xs font-semibold tabular-nums ${left < 0 ? "text-[#d0312d]" : "text-caution"}`}>{left}</span>
       )}
       <span className="sr-only">{left < 0 ? `${-left} characters over the limit` : `${left} characters left`}</span>
     </span>
