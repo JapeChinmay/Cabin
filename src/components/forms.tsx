@@ -13,6 +13,7 @@ import {
   updateProfileAction,
 } from "@/lib/actions";
 import { updateMeetupAction } from "@/lib/meetup-actions";
+import { DatePicker } from "./calendar";
 import { LocationPicker } from "./map/LocationPicker";
 import { SafetyTips } from "./SafetyTips";
 import { FELINE_FIVE_CITATION, TRAITS } from "@/lib/format";
@@ -223,7 +224,7 @@ export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormV
       <fieldset className="rule space-y-2 pt-5">
         <legend className="mb-1 pt-5 text-lg font-bold font-display">💉 Health <span className="text-sm font-normal text-muted">(optional)</span></legend>
         <label className="label" htmlFor="vaccinated_on">Date of last core vaccination</label>
-        <input className="input max-w-xs" id="vaccinated_on" name="vaccinated_on" type="date" defaultValue={v.vaccinated_on} />
+        <DatePicker className="max-w-xs" id="vaccinated_on" name="vaccinated_on" defaultValue={v.vaccinated_on} placeholder="Pick the day" />
         <p className="text-xs text-muted">
           You fill this in yourself, nobody checks it. Some hosts only welcome cats vaccinated in the last year, so it helps to
           keep it up to date.
@@ -295,7 +296,7 @@ export function MeetupForm({
         </div>
         <div>
           <label className="label" htmlFor="starts_at">Starts</label>
-          <input className="input" id="starts_at" name="starts_at" type="datetime-local" required min={minStart} defaultValue={v.starts_at} />
+          <DatePicker id="starts_at" name="starts_at" mode="datetime" required min={minStart} defaultValue={v.starts_at} placeholder="Pick a day and time" />
         </div>
         <div>
           <label className="label" htmlFor="max_cats">Max cats</label>

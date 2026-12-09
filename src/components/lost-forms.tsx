@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { createLostAlertAction } from "@/lib/lost-actions";
+import { DatePicker } from "./calendar";
 import { LocationPicker } from "./map/LocationPicker";
 import type { FormState, LatLng } from "@/types";
 
@@ -54,7 +55,7 @@ export function LostAlertForm({
         </div>
         <div>
           <label className="label" htmlFor="last_seen_at">Last seen</label>
-          <input className="input" id="last_seen_at" name="last_seen_at" type="datetime-local" required max={now} defaultValue={v.last_seen_at ?? now} />
+          <DatePicker id="last_seen_at" name="last_seen_at" mode="datetime" required max={now} defaultValue={v.last_seen_at ?? now} />
         </div>
       </div>
       <div>

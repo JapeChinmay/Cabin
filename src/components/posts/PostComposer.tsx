@@ -3,6 +3,7 @@
 import { useActionState, useId, useState } from "react";
 import { createLostPostAction } from "@/lib/post-actions";
 import { POST_MAX, postLength } from "@/lib/posts";
+import { DatePicker } from "../calendar";
 import { LocationPicker } from "../map/LocationPicker";
 import { EyeIcon, PinIcon } from "./icons";
 import { OwnerAvatar } from "./OwnerAvatar";
@@ -143,10 +144,7 @@ function Fields({
 
       {sighting && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <label className="inline-flex items-center gap-1.5 rounded-full bg-canvas px-3 py-1.5 ring-1 ring-line">
-            <span className="text-muted">Seen</span>
-            <input name="seen_at" type="datetime-local" max={now} defaultValue={now} className="bg-transparent font-semibold outline-none" />
-          </label>
+          <DatePicker name="seen_at" mode="datetime" variant="pill" prefix="Seen" max={now} defaultValue={now} />
           <button
             type="button"
             onClick={() => setSpot((s) => !s)}

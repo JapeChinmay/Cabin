@@ -1,0 +1,85 @@
+/* The cat touches on the calendar: ears on today, toe beans on the chosen day, a slide between months. */
+
+.grid {
+  animation: month-in 0.22s var(--ease-out) both;
+}
+.fromLeft {
+  --from: -14px;
+}
+.fromRight {
+  --from: 14px;
+}
+@keyframes month-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, 0));
+  }
+}
+
+/* Today wears cat ears. */
+.ears::before,
+.ears::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 9px solid var(--color-primary);
+  pointer-events: none;
+}
+.ears::before {
+  left: 3px;
+  transform: rotate(-22deg);
+}
+.ears::after {
+  right: 3px;
+  transform: rotate(22deg);
+}
+
+/* The chosen day is a paw pad: three toe beans above the big pad. */
+.beans {
+  position: absolute;
+  inset-inline: 0;
+  top: -7px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.beans span {
+  width: 7px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  animation: bean 0.3s var(--ease-spring) both;
+}
+.beans span:nth-child(2) {
+  transform: translateY(-2px);
+  animation-delay: 0.04s;
+}
+.beans span:nth-child(3) {
+  animation-delay: 0.08s;
+}
+@keyframes bean {
+  from {
+    scale: 0;
+  }
+}
+.pad {
+  animation: pad 0.28s var(--ease-spring) both;
+}
+@keyframes pad {
+  from {
+    scale: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid,
+  .beans span,
+  .pad {
+    animation: none;
+  }
+}
