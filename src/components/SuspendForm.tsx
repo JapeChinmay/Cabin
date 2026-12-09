@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import type { FormState } from "@/lib/actions";
 import { suspendOwnerAction } from "@/lib/safety-actions";
+import type { FormState } from "@/types";
 
 export function SuspendForm({ ownerId, name }: { ownerId: number; name: string }) {
   const [state, action, pending] = useActionState(suspendOwnerAction.bind(null, ownerId), {} as FormState);

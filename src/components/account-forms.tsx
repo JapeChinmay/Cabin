@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { forgotPasswordAction, resendVerificationAction, resetPasswordAction, updateNotificationsAction } from "@/lib/account-actions";
-import type { FormState } from "@/lib/actions";
+import type { FormState } from "@/types";
 
 function Notes({ state, pending }: { state: FormState; pending: boolean }) {
   return (

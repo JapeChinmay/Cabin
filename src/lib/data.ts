@@ -6,49 +6,12 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { decryptField } from "./crypto";
 import { openDb, SCHEMA_VERSION } from "./db";
-import { distanceKm, geohashNeighbourhood, type LatLng } from "./geo";
+import { distanceKm, geohashNeighbourhood } from "./geo";
 import { adminEmails, LOST_ALERT_KM } from "./notify";
 import { nowLocal } from "./time";
+import type { Attendee, Cat, CatWithOwner, Checkin, CurrentOwner, FriendEntry, FriendStatus, LatLng, LostCat, LostPost, Meetup, Mood, NearbyOwner, Owner, PostState, Report, WaitlistEntry } from "../types";
 
 export { nowLocal };
-
-export type Owner = { id: number; name: string; city: string; bio: string; created_at?: string };
-export type Cat = {
-  id: number;
-  owner_id: number;
-  name: string;
-  breed: string;
-  age_years: number | null;
-  notes: string;
-  skittishness: number | null;
-  outgoingness: number | null;
-  dominance: number | null;
-  spontaneity: number | null;
-  friendliness: number | null;
-  /** Owner-declared, "YYYY-MM-DD". */
-  vaccinated_on: string | null;
-};
-export type CatWithOwner = Cat & { owner_name: string; owner_city: string };
-export type Meetup = {
-  id: number;
-  host_id: number;
-  host_name: string;
-  title: string;
-  description: string;
-  venue: string;
-  city: string;
-  starts_at: string;
-  max_cats: number;
-  cat_count: number;
-  /** The point anyone may see: exact for public venues, blurred to ~1 km for private homes. */
-  lat: number | null;
-  lng: number | null;
-  location_private: number;
-  cancelled_at: string | null;
-  series_id: string | null;
-  requires_vaccination: number;
-};
-export type Attendee = Cat & { owner_name: string };
 
 /** In production the __Host- prefix makes browsers refuse the cookie unless it's Secure, host-only and path=/. */
 export const SESSION_COOKIE = process.env.NODE_ENV === "production" ? "__Host-cabin_session" : "cabin_session";
@@ -97,18 +60,6 @@ function geoRanges(column: string, point: LatLng, precision: number) {
 // node:sqlite is synchronous, so every read first calls connection() to make sure
 // it runs per request instead of being baked into the prerendered page.
 
-export type CurrentOwner = Owner & {
-  email: string | null;
-  avatar_url: string | null;
-  has_google: number;
-  discoverable: number;
-  email_verified_at: string | null;
-  email_notifications: number;
-  lost_alerts: number;
-  /** Moderator: a verified email listed in CABIN_ADMIN_EMAILS. */
-  is_admin: boolean;
-};
-
 /** The signed-in owner, from the session cookie. Expired sessions and suspended accounts are ignored. */
 export const getCurrentOwner = cache(async (): Promise<CurrentOwner | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -136,8 +87,6 @@ export const getOwnerLocation = cache(async (ownerId: number): Promise<LatLng | 
   const json = decryptField(row?.location_enc, `owners.location:${ownerId}`);
   return json ? (JSON.parse(json) as LatLng) : null;
 });
-
-export type NearbyOwner = Owner & { distance_km: number; cats: string[] };
 
 /**
  * Discoverable owners near `viewer`, closest first. Candidates come from an index range
@@ -315,8 +264,6 @@ export async function getCommunityStats() {
 /** Friendship rows always store the smaller id first. */
 export const friendPair = (a: number, b: number) => (a < b ? [a, b] : [b, a]) as [number, number];
 
-export type FriendStatus = "none" | "friends" | "sent" | "received";
-
 /** Each other owner's friendship status with `ownerId`, keyed by their id. */
 export async function getFriendStatuses(ownerId: number): Promise<Map<number, FriendStatus>> {
   await connection();
@@ -331,8 +278,6 @@ export async function getFriendStatuses(ownerId: number): Promise<Map<number, Fr
     rows.map((r) => [r.other, r.status === "accepted" ? "friends" : r.requested_by === ownerId ? "sent" : "received"]),
   );
 }
-
-export type FriendEntry = Owner & { since: string; cats: string[] };
 
 /** Friends, requests received and requests sent, for the friends page. */
 export async function getFriendLists(ownerId: number) {
@@ -412,22 +357,6 @@ export async function getBlockedIds(viewerId: number) {
   return new Set(all<{ id: number }>("SELECT blocked_id AS id FROM blocks WHERE blocker_id = ?", viewerId).map((r) => r.id));
 }
 
-export type Report = {
-  id: number;
-  reporter_id: number | null;
-  reporter_name: string | null;
-  target_type: "owner" | "cat" | "meetup" | "lost_cat" | "lost_post";
-  target_id: number;
-  reason: string;
-  details: string;
-  status: string;
-  created_at: string;
-  target_label: string | null;
-  target_owner_id: number | null;
-  target_owner_suspended: string | null;
-  open_reports_on_target: number;
-};
-
 /** The moderation queue, oldest first, with enough context to act on each report. */
 export async function getReports(status: "open" | "closed" = "open"): Promise<Report[]> {
   await connection();
@@ -476,8 +405,6 @@ export async function getAnnouncements(meetupId: number) {
   );
 }
 
-export type WaitlistEntry = { cat_id: number; cat_name: string; owner_id: number; owner_name: string; created_at: string };
-
 export async function getWaitlist(meetupId: number): Promise<WaitlistEntry[]> {
   await connection();
   return all<WaitlistEntry>(
@@ -499,9 +426,6 @@ export async function getSeriesDates(seriesId: string | null, exceptId: number) 
     nowLocal(),
   );
 }
-
-export type Mood = "stressed" | "okay" | "loved";
-export type Checkin = { meetup_id: number; cat_id: number; mood: Mood; note: string; created_at: string };
 
 /** The viewer's own check-ins for a meetup, by cat. */
 export async function getMyCheckins(meetupId: number, ownerId: number) {
@@ -528,24 +452,6 @@ export async function getCatHistory(catId: number) {
 }
 
 // ---------- lost cats ----------
-
-export type LostCat = {
-  id: number;
-  cat_id: number;
-  cat_name: string;
-  breed: string;
-  owner_id: number;
-  owner_name: string;
-  description: string;
-  last_seen_at: string;
-  lat: number;
-  lng: number;
-  status: "missing" | "found" | "closed";
-  created_at: string;
-  resolved_at: string | null;
-  sightings: number;
-  posts: number;
-};
 
 const LOST_SELECT = `
   SELECT l.id, l.cat_id, c.name AS cat_name, c.breed, l.owner_id, o.name AS owner_name, l.description, l.last_seen_at,
@@ -589,29 +495,6 @@ export async function getOpenLostAlertForCat(catId: number) {
 }
 
 // ---------- lost cat posts ----------
-
-/** How a post shows: normally, or as a placeholder that keeps its thread readable. */
-export type PostState = "ok" | "deleted" | "removed" | "unavailable";
-
-export type LostPost = {
-  id: number;
-  lost_cat_id: number;
-  author_id: number | null;
-  author_name: string | null;
-  parent_id: number | null;
-  parent_author_name: string | null;
-  conversation_id: number;
-  kind: "sighting" | "post" | "reply";
-  body: string;
-  lat: number | null;
-  lng: number | null;
-  seen_at: string | null;
-  reply_count: number;
-  like_count: number;
-  created_at: string;
-  liked: boolean;
-  state: PostState;
-};
 
 type PostRow = Omit<LostPost, "liked" | "state"> & { liked: number; deleted_at: string | null; removed_at: string | null; unavailable: number };
 

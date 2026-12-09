@@ -1,7 +1,7 @@
 import Link from "next/link";
-import type { Cat } from "@/lib/data";
 import { TRAITS } from "@/lib/format";
 import { CatAvatar } from "./CatGlyph";
+import type { Cat } from "@/types";
 
 /** Compact cat card that links to the cat's profile (and optionally its owner). */
 export function CatCard({

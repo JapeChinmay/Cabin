@@ -13,8 +13,9 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "./db";
-import { composeEmail, deliverEmail, queueEmail, type Email } from "./email";
+import { composeEmail, deliverEmail, queueEmail } from "./email";
 import { hoursFromNow, nowLocal } from "./time";
+import type { Email } from "../types";
 
 const TICK_MS = 15_000;
 const SWEEP_EVERY_TICKS = 20; // every 5 minutes

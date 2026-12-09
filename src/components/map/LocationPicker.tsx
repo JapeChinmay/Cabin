@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { LatLng } from "@/lib/geo";
 import { CabinMap } from "./CabinMap";
+import type { LatLng } from "@/types";
 
 type Result = { name: string; lat: number; lng: number };
 

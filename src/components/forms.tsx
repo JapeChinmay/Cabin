@@ -11,14 +11,12 @@ import {
   signUpAction,
   updateLocationAction,
   updateProfileAction,
-  type FormState,
 } from "@/lib/actions";
-import type { TraitKey } from "@/lib/db";
-import type { LatLng } from "@/lib/geo";
 import { updateMeetupAction } from "@/lib/meetup-actions";
 import { LocationPicker } from "./map/LocationPicker";
 import { SafetyTips } from "./SafetyTips";
 import { FELINE_FIVE_CITATION, TRAITS } from "@/lib/format";
+import type { CatFormValues, FormState, LatLng, MeetupFormValues } from "@/types";
 
 function ErrorNote({ state }: { state: FormState }) {
   if (!state.error) return null;
@@ -136,9 +134,6 @@ export function ProfileForm({ name, city, bio }: { name: string; city: string; b
     </form>
   );
 }
-/** Form values as strings, keyed by input name. */
-export type CatFormValues = Partial<Record<"name" | "breed" | "age_years" | "notes" | "vaccinated_on" | TraitKey, string>>;
-
 /** Creates a cat, or edits one when `catId` and `initial` are given. */
 export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormValues }) {
   const [state, action, pending] = useActionState(
@@ -256,10 +251,6 @@ export function CatForm({ catId, initial }: { catId?: number; initial?: CatFormV
     </form>
   );
 }
-
-export type MeetupFormValues = Partial<
-  Record<"title" | "description" | "venue" | "city" | "starts_at" | "max_cats" | "lat" | "lng" | "location_private" | "requires_vaccination", string>
->;
 
 /** Creates a meetup, or edits one when `meetupId` and `initial` are given. */
 export function MeetupForm({

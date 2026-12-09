@@ -1,6 +1,6 @@
 import Link from "next/link";
-import type { Meetup } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
+import type { Meetup } from "@/types";
 
 export function MeetupCard({ meetup, index = 0, distance }: { meetup: Meetup; index?: number; distance?: string }) {
   const spots = meetup.max_cats - meetup.cat_count;

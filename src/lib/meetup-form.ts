@@ -1,21 +1,9 @@
 import "server-only";
-import type { FormState } from "./actions";
 import { nowLocal } from "./data";
 import { parseLatLng } from "./geo";
 import { text } from "./server-utils";
 import { isLocalStamp } from "./time";
-
-export type MeetupInput = {
-  title: string;
-  description: string;
-  venue: string;
-  city: string;
-  startsAt: string;
-  maxCats: number;
-  exact: { lat: number; lng: number };
-  isPrivate: number;
-  requiresVaccination: number;
-};
+import type { FormState, MeetupInput } from "../types";
 
 /** Reads and validates the meetup form (shared by create and edit). */
 export function parseMeetupForm(form: FormData): { error: FormState } | { meetup: MeetupInput } {

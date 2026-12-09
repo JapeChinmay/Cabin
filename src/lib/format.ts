@@ -1,4 +1,4 @@
-import type { TraitKey } from "./db";
+import type { TraitInfo, TraitKey } from "../types";
 
 /** "2026-12-12T15:30" -> "Sat, Dec 12 · 3:30 PM" */
 export function formatWhen(startsAt: string) {
@@ -8,8 +8,6 @@ export function formatWhen(startsAt: string) {
   return `${day} · ${time}`;
 }
 
-
-export type TraitInfo = { key: TraitKey; name: string; low: string; high: string; describes: string };
 
 /**
  * The five Feline Five dimensions, using the plain-language names from the study's authors.

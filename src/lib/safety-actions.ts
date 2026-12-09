@@ -5,12 +5,12 @@
 
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
-import type { FormState } from "./actions";
 import { db, friendPair, nowLocal } from "./data";
 import { cancelMeetupNow, notifyAdmins, promoteWaitlist } from "./notify";
 import { rateLimit } from "./rate-limit";
-import { REPORT_REASONS, REPORT_TARGETS, type ReportTarget } from "./safety";
+import { REPORT_REASONS, REPORT_TARGETS } from "./safety";
 import { requireAdmin, requireOwner, text, transaction } from "./server-utils";
+import type { FormState, ReportTarget } from "../types";
 
 // ---------- blocking ----------
 

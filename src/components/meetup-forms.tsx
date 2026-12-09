@@ -1,9 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import type { FormState } from "@/lib/actions";
-import type { Checkin, Mood } from "@/lib/data";
 import { cancelMeetupAction, checkinAction, joinWaitlistAction, postAnnouncementAction } from "@/lib/meetup-actions";
+import type { Checkin, FormState, Mood } from "@/types";
 
 function Notes({ state, pending }: { state: FormState; pending: boolean }) {
   return (

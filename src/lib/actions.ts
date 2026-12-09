@@ -30,8 +30,7 @@ import { requireOwner, requireVerified, text, transaction } from "./server-utils
 import { isVaccinationCurrent, shiftStamp } from "./time";
 import { sendVerificationEmail } from "./tokens";
 import { parseMeetupForm } from "./meetup-form";
-
-export type FormState = { error?: string; saved?: boolean; message?: string; values?: Record<string, string> };
+import type { FormState } from "../types";
 
 /**
  * After signing in or out, every page the browser has cached may be wrong

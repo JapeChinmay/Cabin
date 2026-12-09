@@ -6,7 +6,7 @@
  * scans (`cell >= 'tek5' AND cell < 'tek5~'`) instead of reading every row.
  */
 
-export type LatLng = { lat: number; lng: number };
+import type { LatLng } from "../types";
 
 const BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 

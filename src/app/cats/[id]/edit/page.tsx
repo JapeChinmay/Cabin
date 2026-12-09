@@ -3,9 +3,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DeleteCatButton } from "@/components/DeleteCatButton";
-import { CatForm, type CatFormValues } from "@/components/forms";
+import { CatForm } from "@/components/forms";
 import { getCat, getCurrentOwner } from "@/lib/data";
 import { TRAIT_KEYS } from "@/lib/db";
+import type { CatFormValues } from "@/types";
 
 export const metadata: Metadata = { title: "Edit cat" };
 

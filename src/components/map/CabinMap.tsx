@@ -3,7 +3,7 @@
 import "leaflet/dist/leaflet.css";
 import type * as Leaflet from "leaflet";
 import { useEffect, useRef, useState } from "react";
-import type { LatLng } from "@/lib/geo";
+import type { LatLng, MapPin } from "@/types";
 
 /**
  * OpenStreetMap tiles by default. They're free for light use under the OSMF tile policy
@@ -12,8 +12,6 @@ import type { LatLng } from "@/lib/geo";
  */
 const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-
-export type MapPin = LatLng & { title?: string; subtitle?: string; href?: string };
 
 type Props = {
   /** Accessible name for the map. */

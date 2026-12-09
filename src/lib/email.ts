@@ -13,8 +13,7 @@
  * No Next.js imports, so the worker can use it.
  */
 import type { DatabaseSync } from "node:sqlite";
-
-export type Email = { to: string; subject: string; text: string; html: string };
+import type { Email } from "../types";
 
 export function appUrl(path = "/") {
   const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");

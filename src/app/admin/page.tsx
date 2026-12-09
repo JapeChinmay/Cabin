@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SuspendForm } from "@/components/SuspendForm";
-import { getCurrentOwner, getReports, getSuspendedOwners, type Report } from "@/lib/data";
+import { getCurrentOwner, getReports, getSuspendedOwners } from "@/lib/data";
 import { moderatorRemoveLostPostAction } from "@/lib/post-actions";
 import { REPORT_REASONS } from "@/lib/safety";
 import {
@@ -13,6 +13,7 @@ import {
   moderatorRemoveCatAction,
   unsuspendOwnerAction,
 } from "@/lib/safety-actions";
+import type { Report } from "@/types";
 
 export const metadata: Metadata = { title: "Moderation", robots: { index: false } };
 

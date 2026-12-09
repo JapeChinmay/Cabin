@@ -4,7 +4,6 @@
 
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
-import type { FormState } from "./actions";
 import { encryptField } from "./crypto";
 import { db, nowLocal } from "./data";
 import { composeEmail, queueEmail } from "./email";
@@ -13,6 +12,7 @@ import { notifyLostCatNearby } from "./notify";
 import { rateLimit } from "./rate-limit";
 import { requireOwner, requireVerified, text, transaction } from "./server-utils";
 import { isLocalStamp, shiftStamp } from "./time";
+import type { FormState } from "../types";
 
 /** ~100 m. Close enough to search, not a front door. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;

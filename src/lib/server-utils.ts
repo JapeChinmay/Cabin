@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { db, getCurrentOwner, type CurrentOwner } from "./data";
+import { db, getCurrentOwner } from "./data";
+import type { CurrentOwner } from "../types";
 
 /** Reads a trimmed, length-capped string from a form. */
 export function text(form: FormData, key: string, max = 200) {

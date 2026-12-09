@@ -1,5 +1,5 @@
-import type { Cat } from "@/lib/data";
 import { FELINE_FIVE_CITATION, meetupNotes, TRAITS } from "@/lib/format";
+import type { Cat } from "@/types";
 
 const BAR_COLORS = ["bg-primary", "bg-lavender", "bg-good", "bg-caution", "bg-primary"];
 

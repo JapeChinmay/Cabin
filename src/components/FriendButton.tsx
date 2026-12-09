@@ -1,5 +1,5 @@
 import { acceptFriendRequestAction, removeFriendAction, sendFriendRequestAction } from "@/lib/actions";
-import type { FriendStatus } from "@/lib/data";
+import type { FriendStatus } from "@/types";
 
 /** The right friend button for the viewer's relationship with `ownerId`. Plain forms, so they work without JavaScript. */
 export function FriendButton({ ownerId, status, compact = false }: { ownerId: number; status: FriendStatus; compact?: boolean }) {

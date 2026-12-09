@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db, getCurrentOwner } from "@/lib/data";
 import { rateLimit } from "@/lib/rate-limit";
+import type { GeocodeResult } from "@/types";
 
 /**
  * Address search, proxied to OpenStreetMap's Nominatim so that:
@@ -13,8 +14,6 @@ import { rateLimit } from "@/lib/rate-limit";
  */
 const NOMINATIM = process.env.NOMINATIM_URL ?? "https://nominatim.openstreetmap.org";
 const USER_AGENT = "Cabin/0.1 (open-source cat meetups; +https://github.com/JapeChinmay/Cabin)";
-
-export type GeocodeResult = { name: string; lat: number; lng: number };
 
 const globalForGeo = globalThis as unknown as { cabinNominatimNext?: number };
 

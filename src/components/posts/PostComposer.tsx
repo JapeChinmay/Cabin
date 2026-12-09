@@ -1,13 +1,12 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
-import type { FormState } from "@/lib/actions";
-import type { LatLng } from "@/lib/geo";
 import { createLostPostAction } from "@/lib/post-actions";
-import { POST_MAX, postLength, type PostKind } from "@/lib/posts";
+import { POST_MAX, postLength } from "@/lib/posts";
 import { LocationPicker } from "../map/LocationPicker";
 import { EyeIcon, PinIcon } from "./icons";
 import { OwnerAvatar } from "./OwnerAvatar";
+import type { FormState, LatLng, PostKind } from "@/types";
 
 /**
  * The box for writing a post or a reply. Top-level posts choose a kind: a sighting (with an

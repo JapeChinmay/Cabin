@@ -6,8 +6,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { decryptField } from "./crypto";
 import { composeEmail, queueEmail } from "./email";
-import { distanceKm, geohashNeighbourhood, type LatLng } from "./geo";
+import { distanceKm, geohashNeighbourhood } from "./geo";
 import { isVaccinationCurrent, nowLocal } from "./time";
+import type { LatLng } from "../types";
 
 type Recipient = { id: number; name: string; email: string };
 

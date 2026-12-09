@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import type { GoogleProfile } from "../types";
 
 /**
  * "Sign in with Google" via OpenID Connect (authorization code flow + PKCE).
@@ -38,14 +39,6 @@ export function authorizationUrl(request: Request, state: string, challenge: str
   }).toString();
   return url;
 }
-
-export type GoogleProfile = {
-  sub: string;
-  email?: string;
-  email_verified?: boolean;
-  name?: string;
-  picture?: string;
-};
 
 /** Exchanges the authorization code and reads the user's profile from Google. */
 export async function fetchGoogleProfile(request: Request, code: string, verifier: string): Promise<GoogleProfile> {

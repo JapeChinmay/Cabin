@@ -1,10 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import type { FormState } from "@/lib/actions";
-import type { LatLng } from "@/lib/geo";
 import { createLostAlertAction } from "@/lib/lost-actions";
 import { LocationPicker } from "./map/LocationPicker";
+import type { FormState, LatLng } from "@/types";
 
 function Notes({ state, pending }: { state: FormState; pending: boolean }) {
   return (

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import type { LostPost } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
 import { compactCount } from "@/lib/posts";
 import { EyeIcon, PinIcon } from "./icons";
 import { OwnerAvatar } from "./OwnerAvatar";
 import { ClickablePost, LikeButton, PostMenu, ReplyLink, ShareButton } from "./PostActions";
 import { PostTime } from "./PostTime";
+import type { LostPost } from "@/types";
 
 type Ctx = { lostId: number; viewerId: number; alertOwnerId: number; catName: string; open: boolean };
 
@@ -81,7 +81,8 @@ export function FocusedPost({ post, ctx, thread = false }: { post: LostPost; ctx
             {post.author_name}
           </Link>
           {isOwner && <OwnerBadge />}
-          <p className="text-[13px] text-muted">{post.kind === "sighting" ? "Sighting" : post.kind === "reply" ? "Reply" : "Update"}</p>
+          {/* Sightings already carry their green chip below, so only label the other kinds here. */}
+          {post.kind !== "sighting" && <p className="text-[13px] text-muted">{post.kind === "reply" ? "Reply" : "Update"}</p>}
         </div>
         <PostMenu postId={post.id} mine={post.author_id === ctx.viewerId} />
       </div>

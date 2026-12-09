@@ -6,8 +6,6 @@ export const POST_MAX = 280;
 
 export const postLength = (s: string) => [...s].length;
 
-export type PostKind = "sighting" | "post";
-
 /** Short relative time for timelines: "now", "45s", "12m", "3h", "2d", then a date. */
 export function timeAgo(utcStamp: string, now = Date.now()) {
   const then = Date.parse(`${utcStamp.replace(" ", "T")}Z`);

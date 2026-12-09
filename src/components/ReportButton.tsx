@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import type { FormState } from "@/lib/actions";
 import { reportAction } from "@/lib/safety-actions";
-import { REPORT_REASONS, type ReportTarget } from "@/lib/safety";
+import { REPORT_REASONS } from "@/lib/safety";
+import type { FormState, ReportTarget } from "@/types";
 
 /** A small "Report" link that opens a short form. Reports are private. */
 export function ReportButton({

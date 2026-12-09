@@ -5,7 +5,6 @@
 
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
-import type { FormState } from "./actions";
 import { encryptField } from "./crypto";
 import { db, nowLocal } from "./data";
 import { blur, geohash } from "./geo";
@@ -14,6 +13,7 @@ import { cancelMeetupNow, isBlockedBetween, notifyMeetup, promoteWaitlist } from
 import { rateLimit } from "./rate-limit";
 import { requireOwner, text, transaction } from "./server-utils";
 import { isVaccinationCurrent } from "./time";
+import type { FormState } from "../types";
 
 type MeetupRow = {
   id: number;

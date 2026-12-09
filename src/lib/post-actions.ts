@@ -6,7 +6,6 @@
 
 import { refresh } from "next/cache";
 import type { DatabaseSync } from "node:sqlite";
-import type { FormState } from "./actions";
 import { db, nowLocal } from "./data";
 import { composeEmail, queueEmail } from "./email";
 import { parseLatLng } from "./geo";
@@ -15,6 +14,7 @@ import { POST_MAX, postLength } from "./posts";
 import { rateLimit } from "./rate-limit";
 import { requireAdmin, requireOwner, text, transaction } from "./server-utils";
 import { isLocalStamp, shiftStamp } from "./time";
+import type { FormState } from "../types";
 
 /** ~100 m. Close enough to search, not a front door. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;

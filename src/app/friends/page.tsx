@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FriendButton } from "@/components/FriendButton";
 import { MeetupCard } from "@/components/MeetupCard";
-import { getCurrentOwner, getFriendLists, getFriendsMeetups, type FriendEntry, type FriendStatus } from "@/lib/data";
+import { getCurrentOwner, getFriendLists, getFriendsMeetups } from "@/lib/data";
+import type { FriendEntry, FriendStatus } from "@/types";
 
 export const metadata: Metadata = { title: "Friends" };
 

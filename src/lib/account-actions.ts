@@ -2,12 +2,12 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import type { FormState } from "./actions";
 import { clientIp, endSession, hashPassword, isEmail, normalizeEmail, startSession } from "./auth";
 import { db } from "./data";
 import { rateLimit } from "./rate-limit";
 import { requireOwner, text, transaction } from "./server-utils";
 import { consumeEmailToken, sendPasswordResetEmail, sendVerificationEmail } from "./tokens";
+import type { FormState } from "../types";
 
 export async function resendVerificationAction(): Promise<FormState> {
   const owner = await requireOwner();

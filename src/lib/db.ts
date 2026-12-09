@@ -27,8 +27,6 @@ export function openDb(file = process.env.CABIN_DB_PATH ?? path.join(process.cwd
  * (Litchfield et al., 2017, PLoS ONE 12(8): e0183455). Each is 1–5, or NULL if not rated.
  */
 export const TRAIT_KEYS = ["skittishness", "outgoingness", "dominance", "spontaneity", "friendliness"] as const;
-export type TraitKey = (typeof TRAIT_KEYS)[number];
-
 type Migration = (db: DatabaseSync) => void;
 
 const columns = (db: DatabaseSync, table: string) =>

@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { MeetupForm, type MeetupFormValues } from "@/components/forms";
+import { MeetupForm } from "@/components/forms";
 import { CancelMeetupForm } from "@/components/meetup-forms";
 import { getCurrentOwner, getMeetup, getMeetupLocationFor, nowLocal } from "@/lib/data";
+import type { MeetupFormValues } from "@/types";
 
 export const metadata: Metadata = { title: "Edit meetup" };
 
