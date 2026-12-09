@@ -155,7 +155,7 @@ export async function MemberHome({ me }: { me: CurrentOwner }) {
 
           {friendPlans.length > 0 && (
             <section aria-labelledby="friends-heading">
-              <SectionHead id="friends-heading" title="Your friends are going" href="/friends" link="Friends" />
+              <SectionHead id="friends-heading" title="Your friends are going" href="/me?tab=friends" link="Your friends" />
               <MeetupRows meetups={friendPlans} />
             </section>
           )}

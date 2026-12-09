@@ -286,6 +286,27 @@ p {
   }
 }
 
+/* A dialog that's a bottom sheet on phones, within reach of a thumb. */
+@media (width < 40rem) {
+  .dialog-sheet {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 1.75rem 1.75rem 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(100%);
+  }
+  .dialog-sheet[open] {
+    transform: none;
+  }
+  @starting-style {
+    .dialog-sheet[open] {
+      transform: translateY(100%);
+    }
+  }
+}
+
 /*
  * Search panel (native <dialog>). Wide screens: a card a little below the header.
  * Phones: it drops from the top edge, above the keyboard. Behind it, the page is blurred

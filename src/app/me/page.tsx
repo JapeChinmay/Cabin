@@ -8,18 +8,21 @@ import { NotificationsForm, ResendVerificationButton } from "@/components/accoun
 import { EmptyState } from "@/components/EmptyState";
 import { LocationForm, ProfileForm } from "@/components/forms";
 import { MeetupCard } from "@/components/MeetupCard";
+import { CrewAvatar } from "@/components/avatar/CrewAvatar";
 import { ActivityFeed, parseActivityTab } from "@/components/profile/ActivityFeed";
+import { FriendsTab } from "@/components/profile/FriendsTab";
 import { LostAlertList } from "@/components/profile/LostAlertList";
 import { Tabs } from "@/components/profile/Tabs";
 import { clearLocationAction } from "@/lib/actions";
-import { getCatsForOwner, getCurrentOwner, getMeetupsForOwner, getOwner, getOwnerLocation, getOwnerLostCats } from "@/lib/data";
+import { getCatRefs, getCatsForOwner, getCurrentOwner, getMeetupsForOwner, getOwner, getOwnerLocation, getOwnerLostCats } from "@/lib/data";
 import type { ActivityTab, CurrentOwner } from "@/types";
 
 export const metadata: Metadata = { title: "My cabin" };
 
-type MeTab = "overview" | "activity" | "settings";
+type MeTab = "overview" | "friends" | "activity" | "settings";
 const TABS: { key: MeTab; label: string }[] = [
   { key: "overview", label: "Overview" },
+  { key: "friends", label: "Friends" },
   { key: "activity", label: "Activity" },
   { key: "settings", label: "Settings" },
 ];
@@ -36,7 +39,7 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
   const owner = await getCurrentOwner();
   if (!owner) redirect("/signin");
   const query = await searchParams;
-  const tab: MeTab = query.tab === "activity" || query.tab === "settings" ? query.tab : "overview";
+  const tab: MeTab = query.tab === "friends" || query.tab === "activity" || query.tab === "settings" ? query.tab : "overview";
   const welcome = query.welcome === "1";
   const banner =
     query.verified === "1"
@@ -48,23 +51,16 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
           : query.verify === "expired"
             ? { tone: "caution", text: "That confirmation link has expired or was already used. Send a new one below." }
             : null;
-  const [cats, publicProfile] = await Promise.all([getCatsForOwner(owner.id), getOwner(owner.id)]);
+  const [cats, publicProfile, catRefs] = await Promise.all([getCatsForOwner(owner.id), getOwner(owner.id), getCatRefs([owner.id])]);
   const needsCity = !owner.city;
   const helped = publicProfile?.helped_count ?? 0;
 
   return (
     <div className="space-y-8">
       <header className="flex animate-fade-up flex-wrap items-center justify-between gap-6 rounded-[2rem] border border-primary/10 bg-linear-to-br from-primary-soft via-canvas to-canvas p-6 sm:p-8">
-        <div className="flex items-center gap-4">
-          {owner.avatar_url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- small external avatar
-            <img src={owner.avatar_url} alt="" className="h-16 w-16 rounded-full border-2 border-surface shadow-soft" referrerPolicy="no-referrer" />
-          ) : (
-            <span aria-hidden className="flex h-16 w-16 items-center justify-center rounded-full bg-lavender font-display text-2xl font-bold text-white shadow-soft">
-              {owner.name.slice(0, 1).toUpperCase()}
-            </span>
-          )}
-          <div>
+        <div className="peek-host flex min-w-0 items-center gap-4">
+          <CrewAvatar id={owner.id} name={owner.name} avatarUrl={owner.avatar_url} cats={catRefs.get(owner.id)} size="xl" isMe />
+          <div className="min-w-0">
             <p className="eyebrow">Your cabin</p>
             <h1 className="text-3xl font-extrabold sm:text-4xl">{welcome ? `Welcome, ${owner.name}! 👋` : `Hi, ${owner.name} 👋`}</h1>
             <p className="mt-1 text-sm text-muted">
@@ -102,6 +98,7 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/me">["searc
       <Tabs label="Your cabin" current={tab} items={TABS.map((t) => ({ ...t, href: t.key === "overview" ? "/me" : `/me?tab=${t.key}` }))} />
 
       {tab === "overview" && <Overview owner={owner} cats={cats} />}
+      {tab === "friends" && <FriendsTab ownerId={owner.id} />}
       {tab === "activity" && (
         <div className="max-w-2xl">
           <ActivityFeed

@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { OwnerAvatar, shortCats } from "@/components/avatar/OwnerAvatar";
 import { CatCard } from "@/components/CatCard";
 import { RsvpForm } from "@/components/forms";
 import { CabinMap } from "@/components/map/CabinMap";
 import { AnnouncementForm, CheckinForm, WaitlistForm } from "@/components/meetup-forms";
+import { PeopleGoing } from "@/components/PeopleGoing";
 import { ReportButton } from "@/components/ReportButton";
 import { SafetyTips } from "@/components/SafetyTips";
 import { cancelRsvpAction } from "@/lib/actions";
@@ -14,6 +16,7 @@ import {
   getAttendees,
   getBlockedIds,
   getBlockStatus,
+  getCatRefs,
   getCatsForOwner,
   getCheckinSummary,
   getCurrentOwner,
@@ -63,7 +66,7 @@ async function MeetupDetail({
   const isPast = meetup.starts_at < now;
   const cancelled = !!meetup.cancelled_at;
   const isHost = owner?.id === meetup.host_id;
-  const [myCats, place, myLocation, friendStatus, waitlist, seriesDates, blockedIds, hostBlock] = await Promise.all([
+  const [myCats, place, myLocation, friendStatus, waitlist, seriesDates, blockedIds, hostBlock, hostCats] = await Promise.all([
     owner ? getCatsForOwner(owner.id) : [],
     getMeetupLocationFor(meetup, owner?.id ?? null),
     owner ? getOwnerLocation(owner.id) : null,
@@ -72,7 +75,17 @@ async function MeetupDetail({
     getSeriesDates(meetup.series_id, id),
     owner ? getBlockedIds(owner.id) : new Set<number>(),
     owner && !isHost ? getBlockStatus(owner.id, meetup.host_id) : null,
+    getCatRefs([meetup.host_id]),
   ]);
+  // Everyone going, each with the cats they're bringing (only those, not all their cats).
+  const people = [...Map.groupBy(attendees, (a) => a.owner_id)].map(([ownerId, cats]) => ({
+    id: ownerId,
+    name: cats[0].owner_name,
+    cats: cats.map((c) => ({ id: c.id, name: c.name })),
+  }));
+  const hostPerson = people.find((p) => p.id === meetup.host_id);
+  // The host's cats peek from their avatar: the ones coming if any are, otherwise all of them.
+  const hostShown = hostPerson?.cats ?? hostCats.get(meetup.host_id) ?? [];
   const going = attendees.filter((a) => a.owner_id === owner?.id).map((a) => a.id);
   const isGoing = going.length > 0;
   const canSeeUpdates = isHost || isGoing;
@@ -126,11 +139,18 @@ async function MeetupDetail({
           </div>
           <h1 className="text-3xl font-extrabold sm:text-5xl">{meetup.title}</h1>
           <p className="text-muted">
-            📍 {meetup.venue}, {meetup.city} · hosted by{" "}
-            <Link href={`/owners/${meetup.host_id}`} className="link">
-              {meetup.host_name}
-            </Link>
+            📍 {meetup.venue}, {meetup.city}
           </p>
+          <Link href={`/owners/${meetup.host_id}`} className="peek-host group inline-flex max-w-full items-end gap-3">
+            <OwnerAvatar id={meetup.host_id} name={meetup.host_name} cats={hostShown} size="lg" />
+            <span className="min-w-0 pb-0.5 text-sm leading-tight">
+              <span className="block text-muted">Hosted by</span>
+              <span className="block truncate font-display text-base font-bold group-hover:text-primary">
+                {meetup.host_name}
+                {hostPerson && <span className="font-sans text-sm font-normal text-muted"> · {isPast && !cancelled ? "brought" : "bringing"} {shortCats(hostPerson.cats)}</span>}
+              </span>
+            </span>
+          </Link>
           {!cancelled && !isPast && (
             <p className="flex flex-wrap gap-3 text-sm">
               <a href={`/meetups/${id}/calendar`} className="link" download>
@@ -232,6 +252,9 @@ async function MeetupDetail({
             <p className="mb-3 rounded-2xl bg-caution-soft px-3 py-2 text-sm font-semibold text-caution">
               ⛔ Heads up: {[...blockedGoing].join(", ")}, who you blocked, is going.
             </p>
+          )}
+          {people.length > 0 && (
+            <PeopleGoing people={people} hostId={meetup.host_id} viewerId={owner?.id ?? null} over={cancelled ? "cancelled" : isPast ? "past" : null} />
           )}
           {attendees.length === 0 ? (
             <p className="card text-center text-muted">No cats yet. Be the first, it&apos;ll be pawsome! 🐾</p>

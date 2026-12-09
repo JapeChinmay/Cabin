@@ -1,3 +1,5 @@
+import type { CatRef } from "./owner";
+
 export type LostStatus = "missing" | "found" | "closed";
 
 /** How a found cat was found, chosen by the owner. */
@@ -39,6 +41,9 @@ export type LostPost = {
   lost_cat_id: number;
   author_id: number | null;
   author_name: string | null;
+  /** Up to three of the author's cats (the alert's cat first, if it's theirs), and how many they have. */
+  author_cats: CatRef[];
+  author_cat_count: number;
   parent_id: number | null;
   parent_author_name: string | null;
   conversation_id: number;

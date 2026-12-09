@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { OwnerAvatar } from "@/components/avatar/OwnerAvatar";
+import { CatAvatar } from "@/components/CatGlyph";
 import { EmptyState } from "@/components/EmptyState";
 import { FriendButton } from "@/components/FriendButton";
 import { getCurrentOwner, getFriendStatuses, getNearbyOwners, getOwnerLocation, NEARBY_KM } from "@/lib/data";
@@ -52,11 +54,9 @@ async function NearbyList() {
   return (
     <ul className="grid gap-4 sm:grid-cols-2">
       {people.map((p, i) => (
-        <li key={p.id} className="card card-hover animate-fade-up space-y-3" style={{ animationDelay: `${i * 60}ms` }}>
-          <div className="flex items-center gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-lavender font-display text-xl font-bold text-white">
-              {p.name.slice(0, 1).toUpperCase()}
-            </span>
+        <li key={p.id} className="card card-hover peek-host animate-fade-up space-y-3" style={{ animationDelay: `${i * 60}ms` }}>
+          <div className="flex items-end gap-3">
+            <OwnerAvatar id={p.id} name={p.name} cats={p.cats} size="lg" />
             <div className="min-w-0">
               <Link href={`/owners/${p.id}`} className="font-display text-lg font-bold hover:text-primary">
                 {p.name}
@@ -70,8 +70,10 @@ async function NearbyList() {
           {p.cats.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {p.cats.map((c) => (
-                <span key={c} className="chip">
-                  🐱 {c}
+                <span key={c.id} className="chip gap-1.5 pl-1">
+                  <CatAvatar id={c.id} size="xs" />
+                  {c.name}
+                  {c.missing && <span className="font-bold text-caution">· missing</span>}
                 </span>
               ))}
             </div>

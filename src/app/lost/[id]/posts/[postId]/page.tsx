@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { CatAvatar } from "@/components/CatGlyph";
 import { FocusedPost, PostCard } from "@/components/posts/PostCard";
 import { PostComposer } from "@/components/posts/PostComposer";
-import { getBlockStatus, getCurrentOwner, getLostCat, getLostHelpers, getLostPost, getPostAncestors, getPostReplies, nowLocal } from "@/lib/data";
+import { getBlockStatus, getCatRefs, getCurrentOwner, getLostCat, getLostHelpers, getLostPost, getPostAncestors, getPostReplies, nowLocal } from "@/lib/data";
 import { FOUND_VIA_LABELS } from "@/lib/posts";
 
 export const metadata: Metadata = { title: "Post", robots: { index: false } };
@@ -106,7 +106,7 @@ async function Conversation({
             <PostComposer
               lostId={lostId}
               parentId={postId}
-              me={{ id: viewer.id, name: viewer.name }}
+              me={{ id: viewer.id, name: viewer.name, cats: (await getCatRefs([viewer.id])).get(viewer.id) }}
               around={{ lat: lost.lat, lng: lost.lng }}
               now={nowLocal()}
               catName={lost.cat_name}

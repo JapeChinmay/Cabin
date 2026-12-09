@@ -12,6 +12,7 @@ const db = openDb();
 
 if (process.argv.includes("--reset")) {
   db.exec(`DELETE FROM jobs; DELETE FROM email_tokens; DELETE FROM moderation_log; DELETE FROM reports; DELETE FROM blocks;
+           DELETE FROM friend_suggestion_dismissals; DELETE FROM lost_cat_helpers; DELETE FROM lost_post_likes; DELETE FROM lost_posts;
            DELETE FROM lost_cat_sightings; DELETE FROM lost_cats; DELETE FROM meetup_checkins; DELETE FROM meetup_announcements;
            DELETE FROM waitlist; DELETE FROM sessions; DELETE FROM rsvps; DELETE FROM friendships; DELETE FROM meetups;
            DELETE FROM cats; DELETE FROM owners; DELETE FROM rate_limits;`);
@@ -193,16 +194,131 @@ const past = addMeetup({
   venue: "Leo's building rooftop",
   city: "Pune",
   startsAt: inDays(-2, 16),
-  maxCats: 6,
+  maxCats: 8,
   at: { lat: 18.5365, lng: 73.894 },
 });
 addRsvp.run(past, biscuit, asha);
 addRsvp.run(past, noodle, leo);
 
-// Rohan's shy cat has gone missing near Asha's neighbourhood.
-db.prepare(
-  "INSERT INTO lost_cats (cat_id, owner_id, description, last_seen_at, lat, lng, geohash) VALUES (?, ?, ?, ?, ?, ?, ?)",
-).run(mango, rohan, "Ginger with white socks and a green collar. Very shy, will hide rather than come to you.", inDays(-1, 19), 18.525, 73.86, geohash({ lat: 18.525, lng: 73.86 }, 7));
+// ---------- friends: what people have in common, and suggestions after meetups ----------
 
-console.log("Seeded 4 owners, 6 cats, 5 meetups, 2 friendships and 1 lost cat alert.");
+const priya = owner("Priya", "Pune", "Runs the Sunday stretch meetup. Tofu supervises.");
+const dev = owner("Dev", "Pune", "Night owl with a black cat to match.");
+const kabir = owner("Kabir", "Pune", "New to Pune, bringing Momo to every meetup.");
+setHome(priya, { lat: 18.5308, lng: 73.8475 }, true);
+setHome(dev, { lat: 18.5167, lng: 73.8562 }, true);
+setHome(kabir, { lat: 18.5089, lng: 73.8259 }, true);
+const tofu = cat(priya, "Tofu", "Ragdoll mix", 3, "Goes floppy when picked up.", 1, 4, 2, 3, 5);
+const bagheera = cat(dev, "Bagheera", "Bombay", 4, "Only comes out after sunset.", 3, 3, 3, 4, 3);
+const momo = cat(kabir, "Momo", "Indie", 2, "Will try to eat the wand toy.", 2, 5, 2, 5, 4);
+// Cats peek from their humans' avatars all over the app, so the seed covers every case:
+// Kabir and Dev have one cat, Asha and Rohan two (Mango is missing), Priya three, Leo five (fostering).
+// Neel has no cats yet.
+const miso = cat(priya, "Miso", "Siamese", 6, "Sings for breakfast.", 2, 3, 3, 2, 4);
+cat(priya, "Bao", "British Shorthair", 1, "Round. Very round.", 3, 2, 1, 2, 4);
+const pip = cat(leo, "Pip", "Indie kitten", 0, "Foster kitten, up for adoption.", 2, 5, 1, 5, 5);
+const pudding = cat(leo, "Pudding", "Indie kitten", 0, "Foster kitten, sleeps in the shoe rack.", 3, 3, 1, 4, 4);
+cat(leo, "Socks", "Indie kitten", 0, "Foster kitten, white paws, big opinions.", 2, 4, 2, 5, 4);
+cat(leo, "Waffle", "Indie kitten", 0, "Foster kitten, the brave one.", 1, 5, 3, 5, 5);
+const neel = owner("Neel", "Pune", "No cat yet, looking to adopt one of Leo's fosters.");
+setHome(neel, { lat: 18.5114, lng: 73.8711 }, true);
+vaccinate(tofu, 4);
+vaccinate(momo, 2);
+
+// Asha and Rohan are friends, so Rohan is a friend Asha and Leo have in common, and one Asha and Kabir share too.
+befriend(asha, rohan, asha, true);
+befriend(rohan, kabir, kabir, true);
+// Asha asked Mira, who she has nothing in common with on Cabin yet.
+befriend(asha, mira, asha, false);
+
+// More people at the rooftop picnic two days ago.
+addRsvp.run(past, tofu, priya);
+addRsvp.run(past, bagheera, dev);
+addRsvp.run(past, pip, leo);
+addRsvp.run(past, pudding, leo);
+addRsvp.run(past, miso, priya);
+
+// Priya's stretch meetup last week: Asha's and Priya's cats both loved it.
+const stretch = addMeetup({
+  host: priya,
+  title: "Sunday stretch & sniff",
+  description: "Slow morning, yoga mats, and a lot of sniffing each other's carriers.",
+  venue: "Kamala Nehru Park",
+  city: "Pune",
+  startsAt: inDays(-6, 8),
+  maxCats: 6,
+  at: { lat: 18.5163, lng: 73.8381 },
+});
+addRsvp.run(stretch, biscuit, asha);
+addRsvp.run(stretch, tofu, priya);
+addRsvp.run(stretch, momo, kabir);
+const checkin = db.prepare("INSERT INTO meetup_checkins (meetup_id, cat_id, owner_id, mood, note) VALUES (?, ?, ?, ?, ?)");
+checkin.run(stretch, biscuit, asha, "loved", "Biscuit and Tofu napped on the same mat.");
+checkin.run(stretch, tofu, priya, "loved", "");
+checkin.run(stretch, momo, kabir, "okay", "A bit much for Momo, he hid for the first half hour.");
+
+// Asha's own meetup back in the monsoon.
+const monsoon = addMeetup({
+  host: asha,
+  title: "Monsoon window-watching",
+  description: "Rainy afternoon, big windows, lots of birds to chatter at.",
+  venue: "Asha's balcony",
+  city: "Pune",
+  startsAt: inDays(-40, 17),
+  maxCats: 4,
+  at: { lat: 18.5204, lng: 73.8567 },
+}, true);
+addRsvp.run(monsoon, pepper, asha);
+addRsvp.run(monsoon, bagheera, dev);
+addRsvp.run(monsoon, momo, kabir);
+
+// A meetup that's over but was cancelled doesn't count, so Mira isn't suggested.
+const cancelled = addMeetup({
+  host: mira,
+  title: "Cat café takeover (cancelled)",
+  description: "Called off, the café flooded.",
+  venue: "Purrfect Brew café",
+  city: "Pune",
+  startsAt: inDays(-12, 15),
+  maxCats: 6,
+  at: { lat: 18.5398, lng: 73.8951 },
+});
+db.prepare("UPDATE meetups SET cancelled_at = datetime('now', '-13 days') WHERE id = ?").run(cancelled);
+addRsvp.run(cancelled, biscuit, asha);
+
+// ---------- lost cats ----------
+
+const insertLost = db.prepare(
+  "INSERT INTO lost_cats (cat_id, owner_id, description, last_seen_at, lat, lng, geohash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+);
+const insertPost = db.prepare(
+  "INSERT INTO lost_posts (lost_cat_id, author_id, kind, body, lat, lng, seen_at) VALUES (?, ?, 'sighting', ?, ?, ?, ?)",
+);
+/** A sighting on an alert, keeping the alert's counts in step the way the app does. */
+function sighting(lostId: number, authorId: number, body: string, at: Spot, seenAt: string) {
+  const id = Number(insertPost.run(lostId, authorId, body, at.lat, at.lng, seenAt).lastInsertRowid);
+  db.prepare("UPDATE lost_posts SET conversation_id = id WHERE id = ?").run(id);
+  db.prepare("UPDATE lost_cats SET sighting_count = sighting_count + 1, post_count = post_count + 1 WHERE id = ?").run(lostId);
+}
+
+// Pepper went missing last month and Leo's sighting brought her home.
+const pepperSpot = { lat: 18.5221, lng: 73.8589 };
+const pepperLost = Number(
+  insertLost.run(pepper, asha, "Grey tabby, slipped out of the balcony door. Hides under parked cars.", inDays(-34, 21), pepperSpot.lat, pepperSpot.lng, geohash(pepperSpot, 7)).lastInsertRowid,
+);
+sighting(pepperLost, leo, "Grey tabby under the blue car outside the bakery on the corner. Looked fine, just scared.", { lat: 18.5229, lng: 73.8597 }, inDays(-33, 7));
+db.prepare("UPDATE lost_cats SET status = 'found', found_via = 'cabin', resolved_at = datetime('now', '-33 days') WHERE id = ?").run(pepperLost);
+db.prepare("INSERT INTO lost_cat_helpers (lost_cat_id, owner_id, thanked) VALUES (?, ?, 1)").run(pepperLost, leo);
+db.prepare("UPDATE owners SET helped_count = helped_count + 1 WHERE id = ?").run(leo);
+
+// Rohan's shy cat has gone missing near Asha's neighbourhood. Asha, Leo and Dev are all looking.
+const mangoSpot = { lat: 18.525, lng: 73.86 };
+const mangoLost = Number(
+  insertLost.run(mango, rohan, "Ginger with white socks and a green collar. Very shy, will hide rather than come to you.", inDays(-1, 19), mangoSpot.lat, mangoSpot.lng, geohash(mangoSpot, 7)).lastInsertRowid,
+);
+sighting(mangoLost, asha, "Ginger cat with white paws on the wall behind the temple, ran off when I got close.", { lat: 18.5262, lng: 73.8611 }, inDays(-1, 21));
+sighting(mangoLost, leo, "Pretty sure I saw him by the bins on Lane 3 around midnight.", { lat: 18.5241, lng: 73.8622 }, inDays(-1, 23));
+sighting(mangoLost, dev, "Green collar spotted under the scooters near the chemist.", { lat: 18.5255, lng: 73.8579 }, inDays(-1, 22));
+
+console.log("Seeded 8 owners, 15 cats, 8 meetups, 7 friendships and 2 lost cat alerts.");
 console.log(`Demo login: ${DEMO_EMAIL} / ${DEMO_PASSWORD} (Asha)`);

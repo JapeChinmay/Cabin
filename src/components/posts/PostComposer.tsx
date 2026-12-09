@@ -6,8 +6,8 @@ import { POST_MAX, postLength } from "@/lib/posts";
 import { DatePicker } from "../calendar";
 import { LocationPicker } from "../map/LocationPicker";
 import { EyeIcon, PinIcon } from "./icons";
-import { OwnerAvatar } from "./OwnerAvatar";
-import type { FormState, LatLng, PostKind } from "@/types";
+import { OwnerAvatar } from "@/components/avatar/OwnerAvatar";
+import type { CatRef, FormState, LatLng, PostKind } from "@/types";
 
 /**
  * The box for writing a post or a reply. Top-level posts choose a kind: a sighting (with an
@@ -27,7 +27,7 @@ export function PostComposer({
 }: {
   lostId: number;
   parentId?: number | null;
-  me: { id: number; name: string };
+  me: { id: number; name: string; cats?: CatRef[] };
   around: LatLng;
   now: string;
   catName: string;
@@ -44,7 +44,7 @@ export function PostComposer({
 
   return (
     <div className="flex gap-3 px-4 py-3">
-      <OwnerAvatar id={me.id} name={me.name} />
+      <OwnerAvatar id={me.id} name={me.name} cats={me.cats} overlap />
       <form key={formKey} action={action} className="min-w-0 flex-1">
         <Fields
           reply={parentId !== null}

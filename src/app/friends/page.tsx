@@ -3,22 +3,25 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { EmptyState } from "@/components/EmptyState";
-import { FriendButton } from "@/components/FriendButton";
-import { MeetupCard } from "@/components/MeetupCard";
-import { getCurrentOwner, getFriendLists, getFriendsMeetups } from "@/lib/data";
-import type { FriendEntry, FriendStatus } from "@/types";
+import { FriendSuggestions } from "@/components/friends/FriendSuggestions";
+import { PersonRow } from "@/components/friends/PersonRow";
+import { getCommonGrounds, getCurrentOwner, getFriendLists, getFriendSuggestions } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Friends" };
 
+/** Friend requests you've received, and people to add. Your friends themselves live on your profile (/me?tab=friends). */
 export default function FriendsPage() {
   return (
     <div className="space-y-8">
-      <header className="animate-fade-up">
-        <p className="eyebrow">Your cat crew</p>
-        <h1 className="text-3xl font-extrabold sm:text-4xl">Friends</h1>
-        <p className="mt-1 max-w-2xl text-muted">
-          Friends can see which meetups each other are going to, so you can plan playdates together.
-        </p>
+      <header className="animate-fade-up flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Your cat crew</p>
+          <h1 className="text-3xl font-extrabold sm:text-4xl">Friends</h1>
+          <p className="mt-1 max-w-2xl text-muted">Requests waiting for you, and people you&apos;ve met at meetups.</p>
+        </div>
+        <Link href="/me?tab=friends" className="btn-quiet">
+          Your friends →
+        </Link>
       </header>
       <Suspense fallback={<div className="skeleton h-64" />}>
         <Lists />
@@ -27,31 +30,28 @@ export default function FriendsPage() {
   );
 }
 
-function PersonRow({ person, status }: { person: FriendEntry; status: FriendStatus }) {
-  return (
-    <li className="card flex flex-wrap items-center justify-between gap-3 p-4">
-      <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-lavender font-display text-lg font-bold text-white">
-          {person.name.slice(0, 1).toUpperCase()}
-        </span>
-        <div>
-          <Link href={`/owners/${person.id}`} className="font-display font-bold hover:text-primary">
-            {person.name}
-          </Link>
-          <p className="text-xs text-muted">
-            {[person.city, person.cats.length ? `🐱 ${person.cats.join(", ")}` : null].filter(Boolean).join(" · ")}
-          </p>
-        </div>
-      </div>
-      <FriendButton ownerId={person.id} status={status} compact />
-    </li>
-  );
-}
-
 async function Lists() {
   const me = await getCurrentOwner();
   if (!me) redirect("/signin");
-  const [{ friends, received, sent }, meetups] = await Promise.all([getFriendLists(me.id), getFriendsMeetups(me.id)]);
+  const [{ received }, suggestions] = await Promise.all([getFriendLists(me.id), getFriendSuggestions(me.id)]);
+  const grounds = await getCommonGrounds(
+    me.id,
+    received.map((p) => p.id),
+  );
+
+  if (!received.length && !suggestions.length) {
+    return (
+      <EmptyState
+        icon="🤝"
+        title="All caught up"
+        heading="h2"
+        action={{ href: "/meetups", label: "Browse meetups" }}
+        secondary={{ href: "/nearby", label: "Find cat people nearby" }}
+      >
+        No requests waiting. Go to a meetup, and the people you meet there will show up here afterwards.
+      </EmptyState>
+    );
+  }
 
   return (
     <div className="space-y-10">
@@ -60,54 +60,13 @@ async function Lists() {
           <h2 className="text-2xl font-bold">Friend requests 💌</h2>
           <ul className="space-y-2">
             {received.map((p) => (
-              <PersonRow key={p.id} person={p} status="received" />
+              <PersonRow key={p.id} person={p} status="received" ground={grounds.get(p.id)} />
             ))}
           </ul>
         </section>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-2xl font-bold">Your friends</h2>
-        {friends.length === 0 ? (
-          <EmptyState
-            icon="🤝"
-            title="No friends yet"
-            heading="h3"
-            action={{ href: "/nearby", label: "Find cat people nearby" }}
-            secondary={{ href: "/meetups", label: "Browse meetups" }}
-          >
-            Friends see each other&apos;s cats and meetups first. Say hi to someone nearby, or meet at a meetup.
-          </EmptyState>
-        ) : (
-          <ul className="space-y-2">
-            {friends.map((p) => (
-              <PersonRow key={p.id} person={p} status="friends" />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {meetups.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-2xl font-bold">Where your friends are going</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {meetups.map((m, i) => (
-              <MeetupCard key={m.id} meetup={m} index={i} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {sent.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-lg font-bold text-muted">Requests you sent</h2>
-          <ul className="space-y-2">
-            {sent.map((p) => (
-              <PersonRow key={p.id} person={p} status="sent" />
-            ))}
-          </ul>
-        </section>
-      )}
+      <FriendSuggestions suggestions={suggestions} />
     </div>
   );
 }

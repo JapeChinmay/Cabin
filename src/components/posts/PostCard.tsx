@@ -2,7 +2,7 @@ import Link from "next/link";
 import { formatWhen } from "@/lib/format";
 import { compactCount } from "@/lib/posts";
 import { EyeIcon, PinIcon } from "./icons";
-import { OwnerAvatar } from "./OwnerAvatar";
+import { OwnerAvatar } from "@/components/avatar/OwnerAvatar";
 import { ClickablePost, LikeButton, PostMenu, ReplyLink, ShareButton } from "./PostActions";
 import { PostTime } from "./PostTime";
 import type { LostPost } from "@/types";
@@ -62,7 +62,7 @@ export function PostCard({ post, ctx, thread = false, replyingTo = false }: { po
     >
       {thread && <ThreadLine />}
       <Link href={`/owners/${post.author_id}`} className="relative z-[1] h-fit" aria-label={post.author_name ?? "Member"}>
-        <OwnerAvatar id={post.author_id} name={post.author_name} />
+        <OwnerAvatar id={post.author_id} name={post.author_name} cats={post.author_cats} total={post.author_cat_count} overlap />
       </Link>
       <div className="min-w-0 flex-1">
         <PostHeader post={post} ctx={ctx} isOwner={isOwner} href={href} />
@@ -107,8 +107,8 @@ export function FocusedPost({ post, ctx, thread = false }: { post: LostPost; ctx
     >
       {thread && <span aria-hidden className="absolute left-[35px] top-0 h-3 w-0.5 bg-line" />}
       <div className="flex items-center gap-3">
-        <Link href={`/owners/${post.author_id}`}>
-          <OwnerAvatar id={post.author_id} name={post.author_name} />
+        <Link href={`/owners/${post.author_id}`} className="peek-host">
+          <OwnerAvatar id={post.author_id} name={post.author_name} cats={post.author_cats} total={post.author_cat_count} />
         </Link>
         <div className="min-w-0 flex-1 leading-tight">
           <Link href={`/owners/${post.author_id}`} className="font-bold hover:underline">

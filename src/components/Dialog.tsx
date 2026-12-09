@@ -5,19 +5,25 @@ import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 /**
  * A modal built on the native <dialog>: focus is trapped and restored, Escape closes it,
  * and the page behind can't be scrolled or clicked. Clicking the backdrop closes it too.
+ * With `sheet`, it slides up from the bottom edge on phones instead of sitting in the middle.
  * `children` gets a `close` function, for Cancel buttons and after a successful save.
  */
 export function Dialog({
   trigger,
+  triggerLabel,
   triggerClassName,
   title,
   description,
+  sheet = false,
   children,
 }: {
   trigger: ReactNode;
+  /** For a trigger with no text of its own, such as an avatar. */
+  triggerLabel?: string;
   triggerClassName?: string;
   title: string;
   description?: ReactNode;
+  sheet?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   // A callback ref kept in state, so `close` can be handed to children during render.
@@ -41,6 +47,7 @@ export function Dialog({
       <button
         type="button"
         aria-haspopup="dialog"
+        aria-label={triggerLabel}
         className={triggerClassName}
         onClick={() => {
           dialog?.showModal();
@@ -52,7 +59,7 @@ export function Dialog({
       <dialog
         ref={setDialog}
         aria-labelledby={titleId}
-        className="dialog"
+        className={sheet ? "dialog dialog-sheet" : "dialog"}
         onClick={(e) => {
           // A click on the dialog element itself (not its content) is a click on the backdrop.
           if (e.target === e.currentTarget) close();

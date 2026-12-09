@@ -410,6 +410,15 @@ export async function acceptFriendRequestAction(otherId: number) {
   afterFriendChange();
 }
 
+/** Hides someone from your friend suggestions for good. */
+export async function dismissSuggestionAction(otherId: number) {
+  const owner = await requireOther(otherId);
+  db()
+    .prepare("INSERT INTO friend_suggestion_dismissals (owner_id, other_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
+    .run(owner.id, otherId);
+  afterFriendChange();
+}
+
 /** Declines a request, cancels one you sent, or unfriends. All are the same delete. */
 export async function removeFriendAction(otherId: number) {
   const owner = await requireOther(otherId);

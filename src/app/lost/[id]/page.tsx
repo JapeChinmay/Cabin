@@ -8,7 +8,7 @@ import { PostCard } from "@/components/posts/PostCard";
 import { PostComposer } from "@/components/posts/PostComposer";
 import { ReportButton } from "@/components/ReportButton";
 import { decryptField } from "@/lib/crypto";
-import { canReopenLostAlert, getBlockStatus, getCurrentOwner, getLostCat, getLostHelpers, getLostTimeline, getSightingSpots, getThankablePeople, nowLocal } from "@/lib/data";
+import { canReopenLostAlert, getBlockStatus, getCatRefs, getCurrentOwner, getLostCat, getLostHelpers, getLostTimeline, getSightingSpots, getThankablePeople, nowLocal } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
 import { CloseAlertDialog, FoundDialog, ReopenForm } from "@/components/lost/AlertStatusForms";
 import { FOUND_VIA_LABELS, REOPEN_DAYS } from "@/lib/posts";
@@ -142,7 +142,7 @@ async function LostCat({ params, searchParams }: { params: PageProps<"/lost/[id]
                 <div className="border-b border-line">
                   <PostComposer
                     lostId={id}
-                    me={{ id: viewer.id, name: viewer.name }}
+                    me={{ id: viewer.id, name: viewer.name, cats: (await getCatRefs([viewer.id])).get(viewer.id) }}
                     around={{ lat: lost.lat, lng: lost.lng }}
                     now={now}
                     catName={lost.cat_name}

@@ -17,7 +17,7 @@ Cabin is an open-source web app that helps cat owners find each other nearby and
 - **Maps:** every meetup has a pin on an [OpenStreetMap](https://www.openstreetmap.org) map. Hosts pick the spot by searching an address, using their location, or tapping the map. Meetups at someone's home show only a rough 1 km area until your cat is going.
 - **Profiles and activity:** your cabin has Overview, Activity and Settings tabs. Activity lists your posts, replies and likes on lost cat alerts (likes are private), and other members' profiles show their posts and replies to signed-in members, without any map spots.
 - **Cat people nearby:** if you choose to be found, see other owners within 15 km and roughly how far away they are. Nobody's home is ever shown.
-- **Friends:** send, accept and decline friend requests, and see which meetups your friends are going to. There is no chat, on purpose.
+- **Friends:** send, accept and decline friend requests, and see which meetups your friends are going to. Requests show what you have in common, and people you met at a finished meetup are suggested as friends. There is no chat, on purpose.
 - **Cat care guide:** a friendly, shelter-style guide for new cat parents (`/guide`), with sources.
 - **Lost cat alerts:** post an alert for a missing cat with where it was last seen. Members within 10 km who opted in get an email; anyone signed in can post sightings (with an optional map pin) and updates, reply to each other, like posts and share a link to any post, and the owner is emailed about every new post. When the cat is home, the owner marks it found with an optional note and thanks the people who helped: a "🎉 is home" post goes to the top of the alert, the phone number is deleted, and helpers get credit on their profile. Owners can close an alert for another reason, and reopen it within 7 days.
 - **Running meetups:** hosts can edit or cancel (one date or a whole series), set up weekly, fortnightly or monthly meetups, and post one-way updates that are emailed to everyone going. Full meetups have a first-come waitlist that fills free spots automatically. Attendees get a reminder the day before, can add the meetup to their calendar (.ics or Google Calendar), and get a private "how did your cat do?" check-in afterwards that builds a meetup diary for each cat.
@@ -88,7 +88,7 @@ src/
     page.tsx           home
     meetups/           list with map, /new with location picker, /[id] detail with RSVP
     nearby/            cat people nearby (opt-in)
-    friends/           friend requests and friends' meetups
+    friends/           friend requests and suggestions (friends are on /me)
     guide/             cat care guide
     api/geocode/       address search, proxied to OpenStreetMap Nominatim
     cats/[id]/         cat passport

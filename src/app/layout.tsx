@@ -21,7 +21,7 @@ export const viewport: Viewport = { viewportFit: "cover", themeColor: "#fffaf5" 
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${bricolage.variable} h-full antialiased`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${jakarta.variable} ${bricolage.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col overflow-x-clip font-sans">
         <header className="sticky top-0 z-30 border-b border-line/60 bg-canvas/80 backdrop-blur-lg">
           <div className="mx-auto flex max-w-6xl items-center gap-2 whitespace-nowrap px-4 py-2.5 sm:gap-4 sm:px-5">

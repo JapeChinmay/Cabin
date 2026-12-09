@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { CrewAvatar } from "@/components/avatar/CrewAvatar";
 import { BlockButton } from "@/components/BlockButton";
 import { CatCard } from "@/components/CatCard";
 import { EmptyState } from "@/components/EmptyState";
@@ -9,7 +10,7 @@ import { MeetupCard } from "@/components/MeetupCard";
 import { ActivityFeed, parseActivityTab } from "@/components/profile/ActivityFeed";
 import { Tabs } from "@/components/profile/Tabs";
 import { ReportButton } from "@/components/ReportButton";
-import { getBlockStatus, getCatsForOwner, getCurrentOwner, getFriendStatuses, getMeetupsForOwner, getOwner, nowLocal } from "@/lib/data";
+import { getBlockStatus, getCatRefs, getCatsForOwner, getCurrentOwner, getFriendStatuses, getMeetupsForOwner, getOwner, nowLocal } from "@/lib/data";
 import type { ActivityTab } from "@/types";
 
 type ProfileTab = "cats" | "meetups" | "activity";
@@ -34,7 +35,7 @@ async function OwnerProfile({
   const [owner, viewer] = await Promise.all([getOwner(id), getCurrentOwner()]);
   if (!owner) notFound();
   const query = await searchParams;
-  const [cats, meetups] = await Promise.all([getCatsForOwner(owner.id), getMeetupsForOwner(owner.id)]);
+  const [cats, meetups, catRefs] = await Promise.all([getCatsForOwner(owner.id), getMeetupsForOwner(owner.id), getCatRefs([owner.id])]);
   const now = nowLocal();
   const hosting = meetups.filter((m) => m.host_id === owner.id && m.starts_at >= now);
   const isMe = viewer?.id === owner.id;
@@ -57,10 +58,8 @@ async function OwnerProfile({
     <div className="space-y-8">
       <header className="animate-fade-up overflow-hidden rounded-[2rem] border border-lavender/10 bg-linear-to-br from-lavender-soft via-canvas to-canvas p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-6">
-          <div className="flex items-center gap-5">
-            <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-lavender font-display text-3xl font-bold text-white shadow-soft">
-              {owner.name.slice(0, 1).toUpperCase()}
-            </span>
+          <div className="peek-host flex min-w-0 items-center gap-5">
+            <CrewAvatar id={owner.id} name={owner.name} cats={catRefs.get(owner.id)} size="2xl" isMe={isMe} />
             <div className="min-w-0">
               <h1 className="text-3xl font-extrabold sm:text-4xl">{owner.name}</h1>
               <p className="mt-1 text-sm text-muted">

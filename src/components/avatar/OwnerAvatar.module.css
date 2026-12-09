@@ -1,0 +1,131 @@
+/* A member's round avatar with their cats peeking over its shoulders from behind. */
+
+.wrap {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.face {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 9999px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+  /* A ring the colour of the card, so the cats behind read as separate. */
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cat {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px var(--color-surface);
+  transform-origin: 50% 100%;
+  animation: peek 0.55s var(--ease-spring) both;
+  transition: transform 0.3s var(--ease-spring);
+}
+
+.cat svg {
+  width: 74%;
+  height: 74%;
+}
+
+.right {
+  --tilt: 8deg;
+}
+.left {
+  --tilt: -8deg;
+  animation-delay: 0.08s;
+}
+
+/* A missing cat gets a caution ring, wherever its human shows up. */
+.missing {
+  box-shadow: 0 0 0 2px var(--color-caution);
+}
+
+.more {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 1.5px var(--color-line), var(--shadow-soft);
+  animation: pop-in 0.4s var(--ease-spring) 0.15s both;
+}
+
+.cat {
+  rotate: var(--tilt);
+}
+
+/* Hovering the person (or anything inside a .peek-host, like a whole card) makes the cats pop up to say hi. */
+.wrap:hover .cat,
+:global(.peek-host):hover .cat,
+:global(.peek-host):focus-within .cat,
+:global(.peek-host[aria-expanded="true"]) .cat {
+  transform: translateY(-14%) scale(1.06);
+}
+
+/* Tapped open: a little wiggle too. `peek` stays in the list so it doesn't replay. */
+:global(.peek-host[aria-expanded="true"]) .cat {
+  animation:
+    peek 0.55s var(--ease-spring) both,
+    wiggle 0.4s ease-in-out 2;
+}
+
+@keyframes wiggle {
+  25% {
+    rotate: calc(var(--tilt) + 12deg);
+  }
+  75% {
+    rotate: calc(var(--tilt) - 12deg);
+  }
+}
+
+/* Animates `translate`, not `transform`, so the hover lift still works after the animation ends. */
+@keyframes peek {
+  from {
+    translate: 0 70%;
+    opacity: 0;
+  }
+  to {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

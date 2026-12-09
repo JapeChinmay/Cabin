@@ -511,6 +511,23 @@ const MIGRATIONS: Migration[] = [
         SELECT l.id * 4 + 3, 'lost', l.id, c.name, c.breed || ' ' || l.description FROM lost_cats l JOIN cats c ON c.id = l.cat_id;
     `);
   },
+
+  // 7. Friend suggestions after meetups: people can wave one away with "Not now" and it stays away.
+  //    Suggestions themselves are computed on the fly (friend-insights.ts), so only dismissals are stored.
+  (db) => {
+    db.exec(`
+      CREATE TABLE friend_suggestion_dismissals (
+        owner_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        other_id    INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (owner_id, other_id),
+        CHECK (owner_id != other_id)
+      ) WITHOUT ROWID;
+
+      -- Who went to a meetup, looked up by meetup (suggestions) as well as by owner (idx_rsvps_owner).
+      CREATE INDEX IF NOT EXISTS idx_rsvps_meetup_owner ON rsvps(meetup_id, owner_id);
+    `);
+  },
 ];
 
 /** Number of migrations; a running dev server reopens the database when this changes. */

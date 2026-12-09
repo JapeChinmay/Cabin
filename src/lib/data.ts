@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { decryptField } from "./crypto";
 import { openDb, SCHEMA_VERSION } from "./db";
+import { commonGround, suggestFriends } from "./friend-insights";
 import { distanceKm, geohashNeighbourhood } from "./geo";
 import { adminEmails, LOST_ALERT_KM } from "./notify";
 import { search } from "./search";
@@ -16,9 +17,12 @@ import type {
   Attendee,
   Cat,
   CatWithOwner,
+  CatRef,
   Checkin,
+  CommonGround,
   CurrentOwner,
   FriendEntry,
+  FriendSuggestion,
   FriendStatus,
   LatLng,
   LostCat,
@@ -141,11 +145,35 @@ export async function getNearbyOwners(viewerId: number, near: LatLng): Promise<N
     .slice(0, 50);
   if (nearby.length === 0) return [];
 
-  const cats = all<{ owner_id: number; name: string }>(
-    `SELECT owner_id, name FROM cats WHERE owner_id IN (${nearby.map(() => "?").join(",")}) ORDER BY name`,
-    ...nearby.map((o) => o.id),
+  const cats = catsByOwner(nearby.map((o) => o.id));
+  return nearby.map((o) => ({ ...o, cats: cats.get(o.id) ?? [] }));
+}
+
+/**
+ * Each owner's cats, for avatars: any that are missing first, then newest first.
+ * One query for the whole list, however many people are on the page.
+ */
+function catsByOwner(ownerIds: number[]): Map<number, CatRef[]> {
+  const ids = [...new Set(ownerIds)];
+  const map = new Map<number, CatRef[]>();
+  if (!ids.length) return map;
+  const rows = all<{ owner_id: number; id: number; name: string; missing: number }>(
+    `SELECT c.owner_id, c.id, c.name,
+       EXISTS (SELECT 1 FROM lost_cats l WHERE l.cat_id = c.id AND l.status = 'missing') AS missing
+     FROM cats c WHERE c.owner_id IN (${ids.map(() => "?").join(",")})
+     ORDER BY missing DESC, c.id DESC`,
+    ...ids,
   );
-  return nearby.map((o) => ({ ...o, cats: cats.filter((c) => c.owner_id === o.id).map((c) => c.name) }));
+  for (const { owner_id, id, name, missing } of rows) {
+    map.set(owner_id, [...(map.get(owner_id) ?? []), missing ? { id, name, missing: true } : { id, name }]);
+  }
+  return map;
+}
+
+/** Cats for each owner's avatar, keyed by owner id. */
+export async function getCatRefs(ownerIds: number[]) {
+  await connection();
+  return catsByOwner(ownerIds);
 }
 
 // ---------- meetups ----------
@@ -316,25 +344,33 @@ export async function getFriendLists(ownerId: number) {
     ownerId,
     ownerId,
   );
-  const cats = rows.length
-    ? all<{ owner_id: number; name: string }>(
-        `SELECT owner_id, name FROM cats WHERE owner_id IN (${rows.map(() => "?").join(",")}) ORDER BY name`,
-        ...rows.map((r) => r.id),
-      )
-    : [];
+  const cats = catsByOwner(rows.map((r) => r.id));
   const entry = ({ id, name, city, bio, since }: (typeof rows)[number]): FriendEntry => ({
     id,
     name,
     city,
     bio,
     since,
-    cats: cats.filter((c) => c.owner_id === id).map((c) => c.name),
+    cats: cats.get(id) ?? [],
   });
   return {
     friends: rows.filter((r) => r.status === "accepted").map(entry),
     received: rows.filter((r) => r.status === "pending" && r.requested_by !== ownerId).map(entry),
     sent: rows.filter((r) => r.status === "pending" && r.requested_by === ownerId).map(entry),
   };
+}
+
+/** What the viewer has in common with each of `others` (for friend requests). */
+export async function getCommonGrounds(ownerId: number, others: number[]): Promise<Map<number, CommonGround>> {
+  await connection();
+  const now = nowLocal();
+  return new Map(others.map((id) => [id, commonGround(db(), ownerId, id, now)]));
+}
+
+/** People the viewer met at meetups that are over, best first. */
+export async function getFriendSuggestions(ownerId: number, limit = 6): Promise<FriendSuggestion[]> {
+  await connection();
+  return suggestFriends(db(), ownerId, nowLocal(), limit);
 }
 
 export async function countFriendRequests(ownerId: number) {
@@ -533,7 +569,7 @@ export async function getOpenLostAlertForCat(catId: number) {
 
 // ---------- lost cat posts ----------
 
-type PostRow = Omit<LostPost, "liked" | "state"> & { liked: number; deleted_at: string | null; removed_at: string | null; unavailable: number };
+type PostRow = Omit<LostPost, "liked" | "state" | "author_cats"> & { author_cats_json: string | null; liked: number; deleted_at: string | null; removed_at: string | null; unavailable: number };
 
 export const POSTS_PAGE = 20;
 export const REPLIES_PAGE = 30;
@@ -544,6 +580,11 @@ export const REPLIES_PAGE = 30;
  */
 const POST_COLUMNS = `
          p.id, p.lost_cat_id, p.author_id, a.name AS author_name, p.parent_id, pa.name AS parent_author_name,
+         (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'missing', x.missing)) FROM (
+            SELECT c.id, c.name, (l.status = 'missing' AND l.cat_id = c.id) AS missing FROM cats c, lost_cats l
+            WHERE c.owner_id = p.author_id AND l.id = p.lost_cat_id
+            ORDER BY (l.cat_id = c.id) DESC, c.id DESC LIMIT 3) x) AS author_cats_json,
+         (SELECT COUNT(*) FROM cats c WHERE c.owner_id = p.author_id) AS author_cat_count,
          p.conversation_id, p.kind, p.event, p.body, p.lat, p.lng, p.seen_at, p.reply_count, p.like_count, p.created_at,
          p.deleted_at, p.removed_at,
          EXISTS (SELECT 1 FROM lost_post_likes k WHERE k.post_id = p.id AND k.owner_id = ?) AS liked,
@@ -559,12 +600,18 @@ const POST_SELECT = `SELECT ${POST_COLUMNS} FROM lost_posts p ${POST_JOINS}`;
 function toPost(r: PostRow): LostPost {
   const state: PostState = r.removed_at ? "removed" : r.deleted_at ? "deleted" : r.unavailable ? "unavailable" : "ok";
   const post: LostPost = {
-    id: r.id, lost_cat_id: r.lost_cat_id, author_id: r.author_id, author_name: r.author_name, parent_id: r.parent_id,
+    id: r.id, lost_cat_id: r.lost_cat_id, author_id: r.author_id, author_name: r.author_name,
+    author_cats: (JSON.parse(r.author_cats_json ?? "[]") as { id: number; name: string; missing: number }[]).map(({ id, name, missing }) =>
+      missing ? { id, name, missing: true } : { id, name },
+    ),
+    author_cat_count: r.author_cat_count, parent_id: r.parent_id,
     parent_author_name: r.parent_author_name, conversation_id: r.conversation_id, kind: r.kind, event: r.event ?? null, body: r.body, lat: r.lat, lng: r.lng,
     seen_at: r.seen_at, reply_count: r.reply_count, like_count: r.like_count, created_at: r.created_at, liked: !!r.liked, state,
   };
   // Hidden posts keep only what the thread needs: never their text, spot or author.
-  return state === "ok" ? post : { ...post, body: "", lat: null, lng: null, seen_at: null, author_id: null, author_name: null };
+  return state === "ok"
+    ? post
+    : { ...post, body: "", lat: null, lng: null, seen_at: null, author_id: null, author_name: null, author_cats: [], author_cat_count: 0 };
 }
 
 /** Placeholders only earn a place when someone replied to them. */
