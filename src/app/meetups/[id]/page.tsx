@@ -96,7 +96,7 @@ async function MeetupDetail({
   const checkinOpen = isPast && !cancelled && now <= shiftStamp(meetup.starts_at, { days: 7 });
 
   return (
-    <div className="grid gap-8 md:grid-cols-[1.5fr_1fr]">
+    <div className="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <article className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/meetups" className="text-sm font-semibold text-muted transition hover:text-primary">
@@ -124,7 +124,7 @@ async function MeetupDetail({
             {meetup.series_id && <span className="chip-lavender">🔁 Repeating</span>}
             {meetup.requires_vaccination ? <span className="chip">💉 Vaccinated cats only</span> : null}
           </div>
-          <h1 className="text-4xl font-extrabold sm:text-5xl">{meetup.title}</h1>
+          <h1 className="text-3xl font-extrabold sm:text-5xl">{meetup.title}</h1>
           <p className="text-muted">
             📍 {meetup.venue}, {meetup.city} · hosted by{" "}
             <Link href={`/owners/${meetup.host_id}`} className="link">
@@ -274,7 +274,7 @@ async function MeetupDetail({
         )}
       </article>
 
-      <aside className="card h-fit animate-fade-up space-y-4 [animation-delay:150ms] md:sticky md:top-24">
+      <aside id="join" className="card h-fit animate-fade-up scroll-mt-24 space-y-4 [animation-delay:150ms] md:sticky md:top-24">
         <h2 className="text-xl font-bold">Join this meetup</h2>
         <p className="text-sm text-muted">
           {cancelled
@@ -351,6 +351,34 @@ async function MeetupDetail({
           </>
         )}
       </aside>
+
+      {/* On phones the RSVP card sits below the details, so keep the next step in reach. */}
+      {!cancelled && !isPast && !isHost && !hostBlocked && (
+        <>
+          <div aria-hidden className="h-16 md:hidden" />
+          <div
+            className={`fixed inset-x-0 z-20 border-t border-line/70 bg-surface/95 px-4 py-3 backdrop-blur-lg md:hidden ${
+              owner ? "bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" : "bottom-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+            }`}
+          >
+            <div className="mx-auto flex max-w-md items-center justify-between gap-3">
+              <p className="min-w-0 text-sm">
+                <span className="block font-bold">{isGoing ? "You're going 🎉" : spots > 0 ? `${spots} spot${spots === 1 ? "" : "s"} left` : "Full"}</span>
+                <span className="block truncate text-xs text-muted">{formatWhen(meetup.starts_at)}</span>
+              </p>
+              {owner ? (
+                <a href="#join" className={isGoing ? "btn-ghost btn-sm shrink-0" : "btn btn-sm shrink-0"}>
+                  {isGoing ? "Manage RSVP" : spots > 0 ? "RSVP" : "Join waitlist"}
+                </a>
+              ) : (
+                <Link href="/signin" className="btn btn-sm shrink-0">
+                  Sign in to RSVP
+                </Link>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

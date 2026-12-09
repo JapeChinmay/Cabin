@@ -15,7 +15,7 @@ export default function SafetyPage() {
       </Link>
       <div>
         <p className="eyebrow">Safety</p>
-        <h1 className="text-4xl font-extrabold">Blocked people</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">Blocked people</h1>
         <p className="mt-1 text-muted">
           People you block can&apos;t see you nearby or in lost cat alerts, can&apos;t send you friend requests and can&apos;t
           join meetups you host. They aren&apos;t told.

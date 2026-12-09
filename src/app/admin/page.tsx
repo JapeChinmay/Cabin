@@ -24,7 +24,7 @@ export default function AdminPage() {
     <div className="space-y-8">
       <div>
         <p className="eyebrow">Moderators only</p>
-        <h1 className="text-4xl font-extrabold">Moderation</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">Moderation</h1>
         <p className="mt-1 text-muted">Every action here is written to the moderation log.</p>
       </div>
       <Suspense fallback={<div className="skeleton h-64" />}>

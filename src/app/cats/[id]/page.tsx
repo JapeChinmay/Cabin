@@ -34,19 +34,19 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between gap-4">
-        <Link href={`/owners/${cat.owner_id}`} className="text-sm font-semibold text-muted transition hover:text-primary">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href={`/owners/${cat.owner_id}`} className="shrink-0 text-sm font-semibold text-muted transition hover:text-primary">
           ← {cat.owner_name}&apos;s cats
         </Link>
         {isMine && (
           <div className="flex flex-wrap gap-2">
             {!lostAlert && (
-              <Link href={`/lost/new?cat=${cat.id}`} className="btn-ghost text-caution">
+              <Link href={`/lost/new?cat=${cat.id}`} className="btn-ghost btn-sm text-caution">
                 🚨 Report lost
               </Link>
             )}
-            <Link href={`/cats/${cat.id}/edit`} className="btn-ghost">
-              ✏️ Edit profile
+            <Link href={`/cats/${cat.id}/edit`} className="btn-ghost btn-sm">
+              ✏️ Edit
             </Link>
           </div>
         )}
@@ -95,7 +95,7 @@ async function CatProfile({ params }: { params: PageProps<"/cats/[id]">["params"
         )}
       </section>
 
-      <div className="grid gap-6 md:grid-cols-[1.3fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <section className="card animate-fade-up space-y-5 [animation-delay:100ms]">
           <div>
             <p className="eyebrow">Personality</p>

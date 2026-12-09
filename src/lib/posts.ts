@@ -1,3 +1,5 @@
+import type { FoundVia } from "../types";
+
 /**
  * Shared by the composer (client) and the server, so both count the same way.
  * Length is counted in Unicode code points, so an emoji is one character, not two.
@@ -5,6 +7,18 @@
 export const POST_MAX = 280;
 
 export const postLength = (s: string) => [...s].length;
+
+/** How long an owner can reopen an alert after marking it found or closed. */
+export const REOPEN_DAYS = 7;
+
+/** The choices for "How did you find them?", in the order they're shown. */
+export const FOUND_VIA_LABELS: Record<FoundVia, string> = {
+  cabin: "A sighting on Cabin",
+  neighbour: "A neighbour",
+  came_home: "Came home on their own",
+  shelter: "A shelter or vet",
+  other: "Something else",
+};
 
 /** Short relative time for timelines: "now", "45s", "12m", "3h", "2d", then a date. */
 export function timeAgo(utcStamp: string, now = Date.now()) {

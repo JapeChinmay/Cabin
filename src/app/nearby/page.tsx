@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { EmptyState } from "@/components/EmptyState";
 import { FriendButton } from "@/components/FriendButton";
 import { getCurrentOwner, getFriendStatuses, getNearbyOwners, getOwnerLocation, NEARBY_KM } from "@/lib/data";
 import { describeDistance } from "@/lib/geo";
@@ -13,7 +14,7 @@ export default function NearbyPage() {
     <div className="space-y-6">
       <header className="animate-fade-up">
         <p className="eyebrow">Within {NEARBY_KM} km</p>
-        <h1 className="text-4xl font-extrabold">Cat people nearby</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">Cat people nearby</h1>
         <p className="mt-1 max-w-2xl text-muted">
           Owners near you who chose to be found. Distances are rounded, and nobody&apos;s home is ever shown.
         </p>
@@ -33,26 +34,19 @@ async function NearbyList() {
   // Only people who share their own rough location can see others: no lurking.
   if (!here || !me.discoverable) {
     return (
-      <div className="card flex animate-pop flex-col items-center gap-3 border-2 border-dashed border-primary/30 p-10 text-center">
-        <span className="text-5xl animate-float">🗺️</span>
-        <h2 className="text-2xl font-bold">Show up on the map first</h2>
-        <p className="max-w-md text-sm text-muted">
-          Set your neighbourhood and turn on &ldquo;Let nearby cat people find me&rdquo;. It&apos;s only fair: you see
-          others when they can see you.
-        </p>
-        <Link href="/me#location" className="btn">
-          Set my neighbourhood
-        </Link>
-      </div>
+      <EmptyState icon="🗺️" title="Show up on the map first" action={{ href: "/me?tab=settings#location", label: "Set my neighbourhood" }}>
+        Set your neighbourhood and turn on &ldquo;Let nearby cat people find me&rdquo;. It&apos;s only fair: you see others when they can see
+        you.
+      </EmptyState>
     );
   }
 
   const [people, statuses] = await Promise.all([getNearbyOwners(me.id, here), getFriendStatuses(me.id)]);
   if (people.length === 0) {
     return (
-      <p className="card text-center text-muted">
-        Nobody nearby yet. Invite a cat friend, the more the meowier! 😺
-      </p>
+      <EmptyState icon="😺" title="Nobody nearby yet" action={{ href: "/meetups/new", label: "Host a meetup" }}>
+        You&apos;re one of the first here. Invite a cat friend, or host a meetup so neighbours have a reason to join. The more the meowier!
+      </EmptyState>
     );
   }
   return (

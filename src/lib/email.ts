@@ -39,7 +39,7 @@ export function composeEmail(opts: {
   const footer =
     opts.footer === "security"
       ? "If this wasn't you, you can ignore this email."
-      : `You're getting this because of your Cabin email settings. Change them at ${appUrl("/me#notifications")}`;
+      : `You're getting this because of your Cabin email settings. Change them at ${appUrl("/me?tab=settings#notifications")}`;
   const text = [opts.greeting ?? "Hi there,", "", ...opts.lines, ...(link ? ["", `${opts.action!.label}: ${link}`] : []), "", "— Cabin 🐾", "", footer].join("\n");
   const html = `<!doctype html><html><body style="margin:0;background:#fffaf5;font-family:Arial,Helvetica,sans-serif;color:#2a2342">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">

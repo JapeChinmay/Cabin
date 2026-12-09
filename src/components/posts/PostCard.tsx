@@ -7,7 +7,21 @@ import { ClickablePost, LikeButton, PostMenu, ReplyLink, ShareButton } from "./P
 import { PostTime } from "./PostTime";
 import type { LostPost } from "@/types";
 
-type Ctx = { lostId: number; viewerId: number; alertOwnerId: number; catName: string; open: boolean };
+type Ctx = {
+  lostId: number;
+  viewerId: number;
+  alertOwnerId: number;
+  catName: string;
+  open: boolean;
+  /** For the "is home" post: who the owner thanked, and how the cat was found. */
+  thanks?: string[];
+  foundVia?: string | null;
+  /** The post that resolved the alert. An "is home" post from before a reopen is shown quietly. */
+  resolvedPostId?: number | null;
+};
+
+/** A found post that is still the alert's current good news. */
+const isCurrentFound = (post: LostPost, ctx: Ctx) => post.event === "found" && ctx.resolvedPostId === post.id;
 
 export const postPath = (lostId: number, postId: number) => `/lost/${lostId}/posts/${postId}`;
 
@@ -36,9 +50,16 @@ export function PostCard({ post, ctx, thread = false, replyingTo = false }: { po
       </div>
     );
   }
+  if (post.event === "closed" || post.event === "reopened") return <EventRow post={post} ctx={ctx} href={href} />;
   const isOwner = post.author_id === ctx.alertOwnerId;
+  const found = isCurrentFound(post, ctx);
   return (
-    <ClickablePost href={href} className="relative flex cursor-pointer gap-3 px-4 pb-1 pt-3 transition-colors hover:bg-canvas/70">
+    <ClickablePost
+      href={href}
+      className={`relative flex cursor-pointer gap-3 px-4 pb-1 pt-3 transition-colors ${
+        found ? "bg-linear-to-br from-good-soft/80 via-good-soft/30 to-transparent hover:from-good-soft" : "hover:bg-canvas/70"
+      }`}
+    >
       {thread && <ThreadLine />}
       <Link href={`/owners/${post.author_id}`} className="relative z-[1] h-fit" aria-label={post.author_name ?? "Member"}>
         <OwnerAvatar id={post.author_id} name={post.author_name} />
@@ -51,7 +72,9 @@ export function PostCard({ post, ctx, thread = false, replyingTo = false }: { po
           </p>
         )}
         {post.kind === "sighting" && <SightingMeta post={post} />}
-        <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{post.body}</p>
+        {post.event === "found" && <FoundHeadline ctx={ctx} current={found} />}
+        {post.body && <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{post.body}</p>}
+        {found && <Thanks ctx={ctx} />}
         <ActionBar post={post} ctx={ctx} href={href} />
       </div>
     </ClickablePost>
@@ -68,9 +91,20 @@ export function FocusedPost({ post, ctx, thread = false }: { post: LostPost; ctx
       </div>
     );
   }
+  if (post.event === "closed" || post.event === "reopened") {
+    return (
+      <div className="px-2 py-2">
+        <EventRow post={post} ctx={ctx} href={href} />
+      </div>
+    );
+  }
   const isOwner = post.author_id === ctx.alertOwnerId;
+  const found = isCurrentFound(post, ctx);
   return (
-    <article className="relative px-4 pt-3" aria-label={`Post by ${post.author_name}`}>
+    <article
+      className={`relative px-4 pt-3 ${found ? "bg-linear-to-b from-good-soft/70 to-transparent" : ""}`}
+      aria-label={`Post by ${post.author_name}`}
+    >
       {thread && <span aria-hidden className="absolute left-[35px] top-0 h-3 w-0.5 bg-line" />}
       <div className="flex items-center gap-3">
         <Link href={`/owners/${post.author_id}`}>
@@ -82,7 +116,7 @@ export function FocusedPost({ post, ctx, thread = false }: { post: LostPost; ctx
           </Link>
           {isOwner && <OwnerBadge />}
           {/* Sightings already carry their green chip below, so only label the other kinds here. */}
-          {post.kind !== "sighting" && <p className="text-[13px] text-muted">{post.kind === "reply" ? "Reply" : "Update"}</p>}
+          {post.kind !== "sighting" && !found && <p className="text-[13px] text-muted">{post.kind === "reply" ? "Reply" : "Update"}</p>}
         </div>
         <PostMenu postId={post.id} mine={post.author_id === ctx.viewerId} />
       </div>
@@ -96,7 +130,13 @@ export function FocusedPost({ post, ctx, thread = false }: { post: LostPost; ctx
           <SightingMeta post={post} />
         </div>
       )}
-      <p className="mt-2 whitespace-pre-wrap break-words text-[19px] leading-relaxed">{post.body}</p>
+      {post.event === "found" && (
+        <div className="mt-3">
+          <FoundHeadline ctx={ctx} current={found} big />
+        </div>
+      )}
+      {post.body && <p className="mt-2 whitespace-pre-wrap break-words text-[19px] leading-relaxed">{post.body}</p>}
+      {found && <Thanks ctx={ctx} />}
       <p className="mt-3 text-[15px] text-muted">
         <Link href={href} className="hover:underline">
           <PostTime stamp={post.created_at} full />
@@ -171,6 +211,54 @@ function ActionBar({ post, ctx, href, spread = false }: { post: LostPost; ctx: C
       <ReplyLink href={href} count={post.reply_count} label={ctx.open ? "Reply" : "See replies"} />
       <LikeButton postId={post.id} liked={post.liked} count={post.like_count} />
       <ShareButton path={href} title={`About ${ctx.catName} on Cabin`} />
+    </div>
+  );
+}
+
+/** The "is home" line on a found post. */
+function FoundHeadline({ ctx, current, big = false }: { ctx: Ctx; current: boolean; big?: boolean }) {
+  if (!current) {
+    // Marked found earlier, then reopened: keep the history, without the celebration.
+    return <p className="mt-0.5 text-[13px] font-semibold text-muted">🎉 Marked as found (the alert was reopened later)</p>;
+  }
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2">
+      <span className={`font-display font-extrabold text-good ${big ? "text-2xl" : "text-lg"}`}>🎉 {ctx.catName} is home!</span>
+      {ctx.foundVia && <span className="chip bg-surface/80 ring-1 ring-good/20">{ctx.foundVia}</span>}
+    </div>
+  );
+}
+
+function Thanks({ ctx }: { ctx: Ctx }) {
+  if (!ctx.thanks?.length) return null;
+  const names = ctx.thanks.length > 3 ? [...ctx.thanks.slice(0, 3), `${ctx.thanks.length - 3} more`] : ctx.thanks;
+  return (
+    <p className="mt-2 text-sm text-muted">
+      💛 Thanks to <span className="font-semibold text-ink">{new Intl.ListFormat("en", { type: "conjunction" }).format(names)}</span>
+    </p>
+  );
+}
+
+/** "Rohan closed this alert": a quiet line in the timeline, not a full post. */
+function EventRow({ post, ctx, href }: { post: LostPost; ctx: Ctx; href: string }) {
+  const reopened = post.event === "reopened";
+  return (
+    <div className="flex items-center gap-3 px-4 py-3 text-sm">
+      <span
+        aria-hidden
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base ${reopened ? "bg-caution-soft" : "bg-lavender-soft"}`}
+      >
+        {reopened ? "🚨" : "🔒"}
+      </span>
+      <p className="min-w-0 flex-1 text-muted">
+        <Link href={`/owners/${post.author_id}`} className="font-semibold text-ink hover:underline">
+          {post.author_name}
+        </Link>{" "}
+        {reopened ? `reopened the alert. ${ctx.catName} is missing again.` : "closed this alert."}
+      </p>
+      <Link href={href} className="shrink-0 text-muted hover:underline">
+        <PostTime stamp={post.created_at} />
+      </Link>
     </div>
   );
 }

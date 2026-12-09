@@ -1,18 +1,18 @@
 "use server";
 
-// Lost cat alerts: post one, mark the cat found. Posts on an alert live in post-actions.ts.
+// Lost cat alerts: post one; mark the cat found, close it, or reopen it. Posts on an alert live in post-actions.ts.
 
 import { redirect } from "next/navigation";
 import { refresh, revalidatePath } from "next/cache";
 import { encryptField } from "./crypto";
 import { db, nowLocal } from "./data";
-import { composeEmail, queueEmail } from "./email";
 import { geohash, parseLatLng } from "./geo";
+import { closeAlert, markFound, reopenAlert } from "./lost-status";
 import { notifyLostCatNearby } from "./notify";
 import { rateLimit } from "./rate-limit";
 import { requireOwner, requireVerified, text, transaction } from "./server-utils";
 import { isLocalStamp, shiftStamp } from "./time";
-import type { FormState } from "../types";
+import type { FormState, FoundVia } from "../types";
 
 /** ~100 m. Close enough to search, not a front door. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -57,39 +57,47 @@ export async function createLostAlertAction(_: FormState, form: FormData): Promi
 }
 
 /** The owner closes their alert: found (hooray) or closed for another reason. */
-export async function resolveLostAlertAction(lostId: number, outcome: "found" | "closed") {
-  const me = await requireOwner();
-  if (outcome !== "found" && outcome !== "closed") return;
-  transaction(() => {
-    const conn = db();
-    const lost = conn
-      .prepare("SELECT l.id, c.name AS cat_name FROM lost_cats l JOIN cats c ON c.id = l.cat_id WHERE l.id = ? AND l.owner_id = ? AND l.status = 'missing'")
-      .get(lostId, me.id) as { id: number; cat_name: string } | undefined;
-    if (!lost) return;
-    conn.prepare("UPDATE lost_cats SET status = ?, resolved_at = datetime('now') WHERE id = ?").run(outcome, lostId);
-    if (outcome !== "found") return;
-    // Let the people who helped look know the good news.
-    const helpers = conn
-      .prepare(
-        `SELECT DISTINCT o.name, o.email FROM lost_posts p JOIN owners o ON o.id = p.author_id
-         WHERE p.lost_cat_id = ? AND p.deleted_at IS NULL AND p.removed_at IS NULL
-           AND o.id != ? AND o.email IS NOT NULL AND o.email_notifications = 1 AND o.suspended_at IS NULL`,
-      )
-      .all(lostId, me.id) as { name: string; email: string }[];
-    for (const h of helpers) {
-      queueEmail(
-        conn,
-        composeEmail({
-          to: h.email,
-          subject: `🎉 ${lost.cat_name} is home!`,
-          greeting: `Hi ${h.name},`,
-          lines: [`Purrfect news: ${lost.cat_name} has been found. Thank you for keeping an eye out and helping look. 💛`],
-          action: { label: "See the alert", path: `/lost/${lostId}` },
-          footer: "notifications",
-        }),
-      );
-    }
-  });
+const STATUS_LIMIT = "That's a lot of changes today. Please try again tomorrow.";
+const statusRateOk = (ownerId: number) => rateLimit(`lost:status:${ownerId}`, 10, 24 * 60 * 60);
+
+/** After a status change: every page that lists or shows alerts may change. */
+function afterStatusChange() {
   revalidatePath("/", "layout");
   refresh();
+}
+
+/** The owner marks their cat as found. See markFound for everything that happens. */
+export async function markLostCatFoundAction(lostId: number, _: FormState, form: FormData): Promise<FormState> {
+  const me = await requireOwner();
+  const note = String(form.get("note") ?? "").trim().replace(/\n{3,}/g, "\n\n");
+  const via = text(form, "found_via", 20);
+  const thanked = [...new Set(form.getAll("thanked").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 24);
+  const values = { note, found_via: via };
+  if (!statusRateOk(me.id)) return { error: STATUS_LIMIT, values };
+  const result = transaction(() =>
+    markFound(db(), { lostId, me: { id: me.id, name: me.name }, note, via: (via || null) as FoundVia | null, thanked }),
+  );
+  if (!result.ok) return { error: result.error, values };
+  afterStatusChange();
+  return { saved: true, message: "Welcome home! 🎉" };
+}
+
+/** The owner closes the alert for another reason (kept private). */
+export async function closeLostAlertAction(lostId: number, _: FormState, form: FormData): Promise<FormState> {
+  const me = await requireOwner();
+  if (!statusRateOk(me.id)) return { error: STATUS_LIMIT };
+  const result = transaction(() => closeAlert(db(), { lostId, ownerId: me.id, reason: text(form, "reason", 280) }));
+  if (!result.ok) return { error: result.error };
+  afterStatusChange();
+  return { saved: true, message: "Alert closed." };
+}
+
+/** The owner reopens an alert they found or closed in the last few days. */
+export async function reopenLostAlertAction(lostId: number): Promise<FormState> {
+  const me = await requireOwner();
+  if (!statusRateOk(me.id)) return { error: STATUS_LIMIT };
+  const result = transaction(() => reopenAlert(db(), { lostId, ownerId: me.id }));
+  if (!result.ok) return { error: result.error };
+  afterStatusChange();
+  return { saved: true, message: "Alert reopened. We hope they're back soon." };
 }

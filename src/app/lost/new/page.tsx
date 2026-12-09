@@ -12,7 +12,7 @@ export default function NewLostPage({ searchParams }: PageProps<"/lost/new">) {
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <p className="eyebrow text-caution">Lost cat alert</p>
-        <h1 className="text-4xl font-extrabold">Let&apos;s find them 💛</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">Let&apos;s find them 💛</h1>
         <p className="mt-1 text-muted">
           We&apos;ll email Cabin members within about 10 km who asked for alerts, and show it on the lost cats map.
         </p>

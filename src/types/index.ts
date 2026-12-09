@@ -15,3 +15,4 @@ export type * from "./lost";
 export type * from "./meetup";
 export type * from "./owner";
 export type * from "./safety";
+export type * from "./search";

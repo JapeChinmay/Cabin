@@ -44,7 +44,7 @@ async function EditCat({ params }: { params: PageProps<"/cats/[id]/edit">["param
         ← Back to {cat.name}
       </Link>
       <p className="eyebrow mt-4">Edit cat</p>
-      <h1 className="text-4xl font-extrabold">Update {cat.name}&apos;s profile</h1>
+      <h1 className="text-3xl font-extrabold sm:text-4xl">Update {cat.name}&apos;s profile</h1>
       <p className="mb-6 mt-1 text-muted">Cats change. Keep their profile up to date so other owners know what to expect.</p>
       <CatForm catId={cat.id} initial={initial} />
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-dashed border-line p-5">

@@ -29,6 +29,13 @@
 
   --shadow-soft: 0 1px 2px rgb(42 35 66 / 0.04), 0 8px 24px -8px rgb(42 35 66 / 0.12);
   --shadow-lift: 0 2px 4px rgb(42 35 66 / 0.05), 0 18px 40px -12px rgb(42 35 66 / 0.22);
+  --shadow-pop: 0 1px 2px rgb(42 35 66 / 0.06), 0 24px 60px -16px rgb(42 35 66 / 0.35);
+
+  /* Motion: one easing family everywhere. Quick for feedback, a little longer for entrances. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --animate-page: page-in 0.32s var(--ease-out) both;
+  --animate-celebrate: celebrate 0.7s var(--ease-spring) both;
 
   --animate-fade-up: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade-in: fade-in 0.5s ease-out both;
@@ -66,6 +73,15 @@
     from { opacity: 1; transform: translateY(0) scale(0.8); }
     to { opacity: 0; transform: translateY(-46px) scale(1.15); }
   }
+  @keyframes page-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes celebrate {
+    0% { opacity: 0; transform: scale(0.94); }
+    60% { opacity: 1; transform: scale(1.01); }
+    100% { opacity: 1; transform: scale(1); }
+  }
   @keyframes wiggle {
     0%, 100% { transform: rotate(0); }
     25% { transform: rotate(-8deg); }
@@ -73,9 +89,22 @@
   }
 }
 
+html {
+  /* Keeps the page from shifting sideways when a scrollbar appears. */
+  scrollbar-gutter: stable;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
+  text-rendering: optimizeLegibility;
 }
 
 h1,
@@ -83,6 +112,24 @@ h2,
 h3 {
   font-family: var(--font-display);
   letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* One clear focus ring for keyboard users, none for mouse clicks. */
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+:where(input, textarea, select):focus-visible {
+  outline: none;
+}
+
+[id] {
+  scroll-margin-top: 6rem;
 }
 
 ::selection {
@@ -104,16 +151,62 @@ h3 {
     @apply text-xs font-bold uppercase tracking-wider text-primary;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-[0_6px_16px_-6px_rgb(255_111_79/0.6)] transition duration-200 hover:-translate-y-0.5 hover:bg-primary-dark hover:shadow-[0_10px_22px_-8px_rgb(255_111_79/0.7)] active:translate-y-0 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-[0_6px_16px_-6px_rgb(255_111_79/0.6)] transition duration-200 ease-(--ease-out) hover:-translate-y-px hover:bg-primary-dark hover:shadow-[0_10px_22px_-8px_rgb(255_111_79/0.7)] active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 py-2.5 text-sm font-bold text-ink transition duration-200 hover:-translate-y-0.5 hover:border-ink/20 hover:shadow-soft active:translate-y-0 active:scale-[0.97];
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 py-2.5 text-sm font-bold text-ink transition duration-200 ease-(--ease-out) hover:-translate-y-px hover:border-ink/20 hover:shadow-soft active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
+  }
+  .btn-good {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-good px-5 py-2.5 text-sm font-bold text-white shadow-[0_6px_16px_-6px_rgb(24_150_107/0.6)] transition duration-200 ease-(--ease-out) hover:-translate-y-px hover:brightness-110 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
+  }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition duration-200 hover:bg-line/60 hover:text-ink disabled:pointer-events-none disabled:opacity-60;
+  }
+  .icon-btn {
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors duration-200 hover:bg-line/50 hover:text-ink;
+  }
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-line bg-canvas px-1.5 font-sans text-[11px] font-semibold text-muted;
+  }
+  .btn-sm {
+    @apply px-4 py-1.5 text-[13px];
   }
   .card {
-    @apply rounded-3xl border border-line/70 bg-surface p-6 shadow-soft;
+    @apply rounded-3xl border border-line/70 bg-surface p-5 shadow-soft sm:p-6;
   }
   .card-hover {
-    @apply transition duration-300 ease-out hover:-translate-y-1 hover:shadow-lift;
+    @apply transition duration-300 ease-(--ease-out) hover:-translate-y-0.5 hover:border-line hover:shadow-lift;
+  }
+  /* Page and section headings with the same rhythm everywhere. */
+  .section-title {
+    @apply text-2xl font-bold;
+  }
+  .section-head {
+    @apply mb-4 flex flex-wrap items-end justify-between gap-3;
+  }
+  /* Tabs: an underline that slides to the current tab. Links, so every tab has its own URL. */
+  .tabs {
+    @apply flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none];
+  }
+  .tab {
+    @apply relative shrink-0 rounded-t-xl px-4 pb-3 pt-2 text-sm font-semibold text-muted transition-colors duration-200 hover:bg-line/40 hover:text-ink;
+  }
+  .tab::after {
+    content: "";
+    @apply absolute inset-x-3 -bottom-px h-[3px] scale-x-0 rounded-full bg-primary transition-transform duration-300 ease-(--ease-out);
+  }
+  .tab[aria-current="page"] {
+    @apply text-ink;
+  }
+  .tab[aria-current="page"]::after {
+    @apply scale-x-100;
+  }
+  .tab-count {
+    @apply ml-1.5 rounded-full bg-line/70 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-muted;
+  }
+  /* Small choice pills (radio or checkbox inside a label). */
+  .pill {
+    @apply inline-flex cursor-pointer select-none items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold text-muted transition duration-200 hover:border-ink/20 hover:text-ink has-checked:border-primary has-checked:bg-primary-soft has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary/40;
   }
   .label {
     @apply mb-1.5 block text-sm font-semibold text-ink;
@@ -139,6 +232,177 @@ h3 {
   .skeleton {
     @apply animate-shimmer rounded-3xl bg-[linear-gradient(90deg,var(--color-line)_0%,#f7f1ea_50%,var(--color-line)_100%)] bg-[length:200%_100%];
   }
+}
+
+/*
+ * Dialogs (native <dialog>): fade and rise in, with a soft blurred backdrop.
+ * @starting-style gives the entry animation without any JavaScript.
+ */
+.dialog {
+  margin: auto;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  border-radius: 1.75rem;
+  border: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  padding: 0;
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+  transition:
+    opacity 0.22s var(--ease-out),
+    transform 0.28s var(--ease-out),
+    overlay 0.28s allow-discrete,
+    display 0.28s allow-discrete;
+}
+.dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  .dialog[open] {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+.dialog::backdrop {
+  background: rgb(42 35 66 / 0);
+  backdrop-filter: blur(0);
+  transition:
+    background 0.28s var(--ease-out),
+    backdrop-filter 0.28s var(--ease-out),
+    overlay 0.28s allow-discrete,
+    display 0.28s allow-discrete;
+}
+.dialog[open]::backdrop {
+  background: rgb(42 35 66 / 0.35);
+  backdrop-filter: blur(3px);
+}
+@starting-style {
+  .dialog[open]::backdrop {
+    background: rgb(42 35 66 / 0);
+    backdrop-filter: blur(0);
+  }
+}
+
+/*
+ * Search panel (native <dialog>). Wide screens: a card a little below the header.
+ * Phones: it drops from the top edge, above the keyboard. Behind it, the page is blurred
+ * under a soft coral-to-lavender tint, so it still feels like Cabin.
+ */
+.search-dialog {
+  margin: 12vh auto auto;
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: min(36rem, 76dvh);
+  border-radius: 1.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transition:
+    opacity 0.18s var(--ease-out),
+    transform 0.22s var(--ease-out),
+    overlay 0.22s allow-discrete,
+    display 0.22s allow-discrete;
+}
+.search-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  .search-dialog[open] {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+/* The blur is fixed and only the opacity fades: animating blur itself redraws the whole page every frame. */
+.search-dialog::backdrop {
+  background: linear-gradient(160deg, rgb(255 111 79 / 0.28), rgb(123 97 255 / 0.22) 55%, rgb(42 35 66 / 0.4));
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition:
+    opacity 0.22s var(--ease-out),
+    overlay 0.22s allow-discrete,
+    display 0.22s allow-discrete;
+}
+.search-dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .search-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (width < 40rem) {
+  .search-dialog {
+    margin: 0 0 auto;
+    width: 100%;
+    max-width: 100%;
+    max-height: 85dvh;
+    border-radius: 0 0 1.5rem 1.5rem;
+    border-top: 0;
+    padding-top: env(safe-area-inset-top);
+    transform: translateY(-100%);
+  }
+  .search-dialog[open] {
+    transform: none;
+  }
+  @starting-style {
+    .search-dialog[open] {
+      transform: translateY(-100%);
+    }
+  }
+}
+/*
+ * The results list grows and shrinks smoothly: cmdk measures its content into
+ * --cmdk-list-height, and the list eases to that height instead of jumping.
+ */
+.search-list {
+  height: calc(var(--cmdk-list-height, 0px) + 1rem);
+  transition: height 0.2s var(--ease-out);
+}
+/* New results fade in; ones that stay put don't flicker. */
+.search-list [cmdk-item] {
+  animation: search-item-in 0.18s var(--ease-out) both;
+}
+@keyframes search-item-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-list { transition: none; }
+  .search-list [cmdk-item] { animation: none; }
+}
+.search-list [cmdk-group] + [cmdk-group] {
+  margin-top: 0.25rem;
+}
+.search-list [cmdk-group-heading] {
+  padding: 0.5rem 0.75rem 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* Dropdown menus (account menu). */
+.menu {
+  @apply absolute right-0 top-full z-40 mt-2 w-56 origin-top-right rounded-2xl border border-line/70 bg-surface p-1.5 shadow-lift;
+  animation: menu-in 0.18s var(--ease-out) both;
+}
+.menu-item {
+  @apply flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-ink transition-colors hover:bg-canvas focus-visible:bg-canvas;
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Map pins and popups (Leaflet). */

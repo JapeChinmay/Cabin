@@ -5,7 +5,8 @@ import { Suspense } from "react";
 import { CatAvatar } from "@/components/CatGlyph";
 import { FocusedPost, PostCard } from "@/components/posts/PostCard";
 import { PostComposer } from "@/components/posts/PostComposer";
-import { getBlockStatus, getCurrentOwner, getLostCat, getLostPost, getPostAncestors, getPostReplies, nowLocal } from "@/lib/data";
+import { getBlockStatus, getCurrentOwner, getLostCat, getLostHelpers, getLostPost, getPostAncestors, getPostReplies, nowLocal } from "@/lib/data";
+import { FOUND_VIA_LABELS } from "@/lib/posts";
 
 export const metadata: Metadata = { title: "Post", robots: { index: false } };
 
@@ -48,9 +49,22 @@ async function Conversation({
 
   const after = Number((await searchParams).after);
   const paging = Number.isInteger(after) && after > 0;
-  const [ancestors, replies] = await Promise.all([getPostAncestors(post, viewer.id), getPostReplies(postId, viewer.id, paging ? after : undefined)]);
+  const [ancestors, replies, helpers] = await Promise.all([
+    getPostAncestors(post, viewer.id),
+    getPostReplies(postId, viewer.id, paging ? after : undefined),
+    post.event === "found" ? getLostHelpers(lostId) : Promise.resolve([]),
+  ]);
   const open = lost.status === "missing";
-  const ctx = { lostId, viewerId: viewer.id, alertOwnerId: lost.owner_id, catName: lost.cat_name, open };
+  const ctx = {
+    lostId,
+    viewerId: viewer.id,
+    alertOwnerId: lost.owner_id,
+    catName: lost.cat_name,
+    open,
+    thanks: helpers.filter((h) => h.thanked).map((h) => h.name),
+    foundVia: lost.found_via && lost.resolved_post_id === postId ? FOUND_VIA_LABELS[lost.found_via] : null,
+    resolvedPostId: lost.resolved_post_id,
+  };
   const canReply = open && post.state === "ok";
 
   return (

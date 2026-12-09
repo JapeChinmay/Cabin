@@ -10,12 +10,12 @@ export function MeetupCard({ meetup, index = 0, distance }: { meetup: Meetup; in
       className="card card-hover group relative animate-fade-up overflow-hidden"
       style={{ animationDelay: `${index * 70}ms` }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <span className="chip-lavender">📅 {formatWhen(meetup.starts_at)}</span>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <span className="chip-lavender whitespace-nowrap">📅 {formatWhen(meetup.starts_at)}</span>
         {meetup.cancelled_at ? (
           <span className="chip-caution">Cancelled</span>
         ) : (
-          <span className={spots > 0 ? "chip" : "chip-caution"}>{spots > 0 ? `${spots} spots left` : "Full · waitlist"}</span>
+          <span className={`whitespace-nowrap ${spots > 0 ? "chip" : "chip-caution"}`}>{spots > 0 ? `${spots} spots left` : "Full · waitlist"}</span>
         )}
       </div>
       <h3 className="mt-4 text-xl font-bold leading-snug">

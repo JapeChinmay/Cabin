@@ -47,6 +47,7 @@ These are the emails Cabin sends today, so you know what each one is for when yo
 | Sighting or new post on an alert | Someone posts on a lost cat alert | The cat's owner | No (it's their missing cat) |
 | Someone replied to you | A reply to your post on an alert | The post's author | Yes |
 | Cat is home | The owner marks the cat found | Everyone who posted on the alert | Yes |
+| You helped bring them home | The owner marks the cat found and thanks you | People the owner thanked (instead of the email above) | Yes |
 | New report | Someone reports content | Moderators (`CABIN_ADMIN_EMAILS`) | No |
 
 Reminders and check-ins come from the background worker in `src/lib/worker.ts`, which checks every 5 minutes, so they appear in the dev mailbox a few minutes after they're due. Set `CABIN_DISABLE_WORKER=1` to turn the worker off.

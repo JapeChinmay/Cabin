@@ -20,8 +20,8 @@ const PALETTE = [
 ];
 
 /** Round, softly coloured avatar for a cat. The colour is stable per cat. */
-export function CatAvatar({ id, size = "md" }: { id: number; size?: "sm" | "md" | "lg" | "xl" }) {
-  const sizes = { sm: "h-10 w-10 p-2", md: "h-14 w-14 p-2.5", lg: "h-20 w-20 p-3.5", xl: "h-40 w-40 p-7" };
+export function CatAvatar({ id, size = "md" }: { id: number; size?: "xs" | "sm" | "md" | "lg" | "xl" }) {
+  const sizes = { xs: "h-6 w-6 p-1", sm: "h-10 w-10 p-2", md: "h-14 w-14 p-2.5", lg: "h-20 w-20 p-3.5", xl: "h-40 w-40 p-7" };
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-full ${PALETTE[id % PALETTE.length]} ${sizes[size]}`}>
       <CatGlyph className="h-full w-full" />

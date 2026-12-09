@@ -50,7 +50,7 @@ async function Edit({ params }: { params: PageProps<"/meetups/[id]/edit">["param
       </Link>
       <div>
         <p className="eyebrow">Edit meetup</p>
-        <h1 className="text-4xl font-extrabold">{meetup.title}</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">{meetup.title}</h1>
         <p className="mt-1 text-muted">If you change the time or place, everyone going (and waiting) gets an email.</p>
       </div>
       <MeetupForm defaultCity={meetup.city} minStart={nowLocal()} meetupId={id} initial={initial} />

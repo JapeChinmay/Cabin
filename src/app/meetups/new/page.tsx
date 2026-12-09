@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Host a meetup" };
 export default function NewMeetupPage() {
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="text-4xl font-extrabold">Host a meetup</h1>
+      <h1 className="text-3xl font-extrabold sm:text-4xl">Host a meetup</h1>
       <p className="mb-6 mt-1 text-muted">Keep it small: cats are happier with a few new faces at a time.</p>
       <Suspense fallback={<div className="skeleton h-96" />}>
         <Form />

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { EmptyState } from "@/components/EmptyState";
 import { FriendButton } from "@/components/FriendButton";
 import { MeetupCard } from "@/components/MeetupCard";
 import { getCurrentOwner, getFriendLists, getFriendsMeetups } from "@/lib/data";
@@ -14,7 +15,7 @@ export default function FriendsPage() {
     <div className="space-y-8">
       <header className="animate-fade-up">
         <p className="eyebrow">Your cat crew</p>
-        <h1 className="text-4xl font-extrabold">Friends</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">Friends</h1>
         <p className="mt-1 max-w-2xl text-muted">
           Friends can see which meetups each other are going to, so you can plan playdates together.
         </p>
@@ -68,13 +69,15 @@ async function Lists() {
       <section className="space-y-3">
         <h2 className="text-2xl font-bold">Your friends</h2>
         {friends.length === 0 ? (
-          <div className="card text-center text-sm text-muted">
-            No friends yet. Find some{" "}
-            <Link href="/nearby" className="link">
-              cat people nearby
-            </Link>{" "}
-            or say hi at a meetup. 🐾
-          </div>
+          <EmptyState
+            icon="🤝"
+            title="No friends yet"
+            heading="h3"
+            action={{ href: "/nearby", label: "Find cat people nearby" }}
+            secondary={{ href: "/meetups", label: "Browse meetups" }}
+          >
+            Friends see each other&apos;s cats and meetups first. Say hi to someone nearby, or meet at a meetup.
+          </EmptyState>
         ) : (
           <ul className="space-y-2">
             {friends.map((p) => (

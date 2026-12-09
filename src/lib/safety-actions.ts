@@ -131,7 +131,7 @@ export async function suspendOwnerAction(ownerId: number, _: FormState, form: Fo
     conn.prepare("DELETE FROM rsvps WHERE owner_id = ? AND meetup_id IN (SELECT id FROM meetups WHERE starts_at >= ?)").run(ownerId, now);
     conn.prepare("DELETE FROM waitlist WHERE owner_id = ?").run(ownerId);
     for (const id of joined) promoteWaitlist(conn, id);
-    conn.prepare("UPDATE lost_cats SET status = 'closed', resolved_at = datetime('now') WHERE owner_id = ? AND status = 'missing'").run(ownerId);
+    conn.prepare("UPDATE lost_cats SET status = 'closed', resolved_at = datetime('now'), contact_enc = NULL WHERE owner_id = ? AND status = 'missing'").run(ownerId);
     closeReports(admin.id, "owner", ownerId, "actioned", note || "Account suspended");
     log(admin.id, "suspend_owner", "owner", ownerId, note);
   });
@@ -163,7 +163,7 @@ export async function moderatorCancelMeetupAction(meetupId: number) {
 export async function moderatorCloseLostAlertAction(lostId: number) {
   const admin = await requireAdmin();
   transaction(() => {
-    db().prepare("UPDATE lost_cats SET status = 'closed', resolved_at = datetime('now') WHERE id = ? AND status = 'missing'").run(lostId);
+    db().prepare("UPDATE lost_cats SET status = 'closed', resolved_at = datetime('now'), contact_enc = NULL WHERE id = ? AND status = 'missing'").run(lostId);
     closeReports(admin.id, "lost_cat", lostId, "actioned", "Alert closed");
     log(admin.id, "close_lost_alert", "lost_cat", lostId);
   });

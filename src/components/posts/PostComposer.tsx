@@ -195,7 +195,7 @@ function counterAnnouncement(left: number) {
 }
 
 /** A ring that fills as you type; shows the characters left near the end, and goes red past it. */
-function CharCounter({ used }: { used: number }) {
+export function CharCounter({ used }: { used: number }) {
   const left = POST_MAX - used;
   const r = 9;
   const c = 2 * Math.PI * r;

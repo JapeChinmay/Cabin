@@ -8,8 +8,32 @@ import { decryptField } from "./crypto";
 import { openDb, SCHEMA_VERSION } from "./db";
 import { distanceKm, geohashNeighbourhood } from "./geo";
 import { adminEmails, LOST_ALERT_KM } from "./notify";
+import { search } from "./search";
 import { nowLocal } from "./time";
-import type { Attendee, Cat, CatWithOwner, Checkin, CurrentOwner, FriendEntry, FriendStatus, LatLng, LostCat, LostPost, Meetup, Mood, NearbyOwner, Owner, PostState, Report, WaitlistEntry } from "../types";
+import type {
+  ActivityItem,
+  ActivityTab,
+  Attendee,
+  Cat,
+  CatWithOwner,
+  Checkin,
+  CurrentOwner,
+  FriendEntry,
+  FriendStatus,
+  LatLng,
+  LostCat,
+  LostHelper,
+  LostPost,
+  LostStatus,
+  Meetup,
+  Mood,
+  NearbyOwner,
+  Owner,
+  PostState,
+  Report,
+  SearchKind,
+  WaitlistEntry,
+} from "../types";
 
 export { nowLocal };
 
@@ -188,7 +212,7 @@ export async function getAttendees(meetupId: number): Promise<Attendee[]> {
 
 export async function getOwner(id: number): Promise<Owner | null> {
   await connection();
-  return get<Owner>("SELECT id, name, city, bio, created_at FROM owners WHERE id = ?", id);
+  return get<Owner>("SELECT id, name, city, bio, created_at, helped_count FROM owners WHERE id = ?", id);
 }
 
 export async function getCat(id: number): Promise<CatWithOwner | null> {
@@ -455,7 +479,7 @@ export async function getCatHistory(catId: number) {
 
 const LOST_SELECT = `
   SELECT l.id, l.cat_id, c.name AS cat_name, c.breed, l.owner_id, o.name AS owner_name, l.description, l.last_seen_at,
-         l.lat, l.lng, l.status, l.created_at, l.resolved_at,
+         l.lat, l.lng, l.status, l.created_at, l.resolved_at, l.reopened_at, l.found_via, l.resolved_post_id,
          l.sighting_count AS sightings, l.post_count AS posts
   FROM lost_cats l JOIN cats c ON c.id = l.cat_id JOIN owners o ON o.id = l.owner_id`;
 
@@ -488,6 +512,19 @@ export async function getOwnerLostCats(ownerId: number) {
   return all<LostCat>(`${LOST_SELECT} WHERE l.owner_id = ? ORDER BY l.created_at DESC LIMIT 20`, ownerId);
 }
 
+/**
+ * Whether the owner can still reopen a found or closed alert: only ones they resolved
+ * themselves (with a status post), within `days` of resolving.
+ */
+export async function canReopenLostAlert(id: number, days: number) {
+  await connection();
+  return !!get<{ ok: number }>(
+    "SELECT 1 AS ok FROM lost_cats WHERE id = ? AND status != 'missing' AND resolved_post_id IS NOT NULL AND resolved_at > datetime('now', ?)",
+    id,
+    `-${days} days`,
+  );
+}
+
 /** The cat's open alert, if it has one. */
 export async function getOpenLostAlertForCat(catId: number) {
   await connection();
@@ -505,24 +542,25 @@ export const REPLIES_PAGE = 30;
  * Every post query goes through here, so blocking, suspensions, deletions and moderation are
  * applied the same way everywhere. `viewer` fills the three `?` placeholders in this order.
  */
-const POST_SELECT = `
-  SELECT p.id, p.lost_cat_id, p.author_id, a.name AS author_name, p.parent_id, pa.name AS parent_author_name,
-         p.conversation_id, p.kind, p.body, p.lat, p.lng, p.seen_at, p.reply_count, p.like_count, p.created_at,
+const POST_COLUMNS = `
+         p.id, p.lost_cat_id, p.author_id, a.name AS author_name, p.parent_id, pa.name AS parent_author_name,
+         p.conversation_id, p.kind, p.event, p.body, p.lat, p.lng, p.seen_at, p.reply_count, p.like_count, p.created_at,
          p.deleted_at, p.removed_at,
          EXISTS (SELECT 1 FROM lost_post_likes k WHERE k.post_id = p.id AND k.owner_id = ?) AS liked,
          (a.suspended_at IS NOT NULL OR EXISTS (
             SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = p.author_id) OR (b.blocker_id = p.author_id AND b.blocked_id = ?)
-         )) AS unavailable
-  FROM lost_posts p
+         )) AS unavailable`;
+const POST_JOINS = `
   LEFT JOIN owners a ON a.id = p.author_id
   LEFT JOIN lost_posts pp ON pp.id = p.parent_id
   LEFT JOIN owners pa ON pa.id = pp.author_id`;
+const POST_SELECT = `SELECT ${POST_COLUMNS} FROM lost_posts p ${POST_JOINS}`;
 
 function toPost(r: PostRow): LostPost {
   const state: PostState = r.removed_at ? "removed" : r.deleted_at ? "deleted" : r.unavailable ? "unavailable" : "ok";
   const post: LostPost = {
     id: r.id, lost_cat_id: r.lost_cat_id, author_id: r.author_id, author_name: r.author_name, parent_id: r.parent_id,
-    parent_author_name: r.parent_author_name, conversation_id: r.conversation_id, kind: r.kind, body: r.body, lat: r.lat, lng: r.lng,
+    parent_author_name: r.parent_author_name, conversation_id: r.conversation_id, kind: r.kind, event: r.event ?? null, body: r.body, lat: r.lat, lng: r.lng,
     seen_at: r.seen_at, reply_count: r.reply_count, like_count: r.like_count, created_at: r.created_at, liked: !!r.liked, state,
   };
   // Hidden posts keep only what the thread needs: never their text, spot or author.
@@ -592,6 +630,94 @@ export async function getSightingSpots(lostCatId: number, viewerId: number) {
     .filter((p) => p.state === "ok");
 }
 
+/** Who helped with a found alert, people the owner thanked first. */
+export async function getLostHelpers(lostCatId: number) {
+  await connection();
+  return all<{ owner_id: number; name: string; thanked: number }>(
+    `SELECT h.owner_id, o.name, h.thanked FROM lost_cat_helpers h JOIN owners o ON o.id = h.owner_id
+     WHERE h.lost_cat_id = ? AND o.suspended_at IS NULL ORDER BY h.thanked DESC, o.name LIMIT 50`,
+    lostCatId,
+  ).map((h): LostHelper => ({ ...h, thanked: !!h.thanked }));
+}
+
+/**
+ * People the owner can thank when marking an alert found: everyone else who posted on it,
+ * with the people who posted sightings first.
+ */
+export async function getThankablePeople(lostCatId: number, ownerId: number) {
+  await connection();
+  return all<{ owner_id: number; name: string; sightings: number }>(
+    `SELECT p.author_id AS owner_id, o.name, SUM(p.kind = 'sighting') AS sightings
+     FROM lost_posts p JOIN owners o ON o.id = p.author_id
+     WHERE p.lost_cat_id = ? AND p.author_id != ? AND p.deleted_at IS NULL AND p.removed_at IS NULL AND o.suspended_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = o.id) OR (b.blocker_id = o.id AND b.blocked_id = ?))
+     GROUP BY p.author_id ORDER BY sightings DESC, MAX(p.id) DESC LIMIT 24`,
+    lostCatId,
+    ownerId,
+    ownerId,
+    ownerId,
+  );
+}
+
+export const ACTIVITY_PAGE = 20;
+
+type ActivityRow = PostRow & { cat_id: number; cat_name: string; alert_resolved_post_id: number | null; alert_status: LostStatus; alert_owner_id: number; liked_at?: string };
+
+/** Context columns for a post shown away from its alert, and the rules that hide it. */
+const ACTIVITY_CONTEXT = `
+  JOIN lost_cats l ON l.id = p.lost_cat_id
+  JOIN cats c ON c.id = l.cat_id
+  JOIN owners lo ON lo.id = l.owner_id`;
+const ACTIVITY_VISIBLE = `
+  p.deleted_at IS NULL AND p.removed_at IS NULL AND lo.suspended_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = l.owner_id) OR (b.blocker_id = l.owner_id AND b.blocked_id = ?))`;
+
+/**
+ * A member's activity on lost cat alerts, newest first, for their profile.
+ * - posts: their sightings, updates and "is home" posts (not the closed/reopened markers);
+ * - replies: their replies;
+ * - likes: posts they liked, only ever for the member themselves.
+ * Paged with a keyset cursor (`before`), so it stays fast for very active members.
+ * Map spots are never included: a profile shouldn't become a trail of where someone walks.
+ */
+export async function getOwnerActivity(ownerId: number, viewerId: number, tab: ActivityTab, before?: string) {
+  await connection();
+  if (tab === "likes" && ownerId !== viewerId) return { items: [] as ActivityItem[], next: null };
+  const viewer = [viewerId, viewerId, viewerId];
+  let rows: ActivityRow[];
+  if (tab === "likes") {
+    const [at, id] = (before ?? "").split("~");
+    const cursor = at && Number(id) > 0 ? [at, Number(id)] : null;
+    rows = all<ActivityRow>(
+      `SELECT ${POST_COLUMNS}, l.cat_id, c.name AS cat_name, l.status AS alert_status, l.owner_id AS alert_owner_id, l.resolved_post_id AS alert_resolved_post_id, k2.created_at AS liked_at
+       FROM lost_post_likes k2 JOIN lost_posts p ON p.id = k2.post_id ${POST_JOINS} ${ACTIVITY_CONTEXT}
+       WHERE k2.owner_id = ? AND ${ACTIVITY_VISIBLE} ${cursor ? "AND (k2.created_at, k2.post_id) < (?, ?)" : ""}
+       ORDER BY k2.created_at DESC, k2.post_id DESC LIMIT ?`,
+      ...viewer, ownerId, viewerId, viewerId, ...(cursor ?? []), ACTIVITY_PAGE + 1,
+    );
+  } else {
+    const cursor = Number(before) > 0 ? Number(before) : null;
+    rows = all<ActivityRow>(
+      `SELECT ${POST_COLUMNS}, l.cat_id, c.name AS cat_name, l.status AS alert_status, l.owner_id AS alert_owner_id, l.resolved_post_id AS alert_resolved_post_id
+       FROM lost_posts p ${POST_JOINS} ${ACTIVITY_CONTEXT}
+       WHERE p.author_id = ? AND p.parent_id IS ${tab === "replies" ? "NOT NULL" : "NULL"}
+         AND ${tab === "posts" ? "(p.event IS NULL OR p.event = 'found') AND" : ""} ${ACTIVITY_VISIBLE}
+         ${cursor ? "AND p.id < ?" : ""}
+       ORDER BY p.id DESC LIMIT ?`,
+      ...viewer, ownerId, viewerId, viewerId, ...(cursor ? [cursor] : []), ACTIVITY_PAGE + 1,
+    );
+  }
+  const page = rows.slice(0, ACTIVITY_PAGE);
+  const last = page[page.length - 1];
+  const next = rows.length > ACTIVITY_PAGE ? (tab === "likes" ? `${last.liked_at}~${last.id}` : String(last.id)) : null;
+  const items = page
+    .map((r): ActivityItem => ({ ...toPost(r), cat_id: r.cat_id, cat_name: r.cat_name, alert_resolved_post_id: r.alert_resolved_post_id, alert_status: r.alert_status, alert_owner_id: r.alert_owner_id, liked_at: r.liked_at }))
+    .filter((p) => p.state === "ok")
+    // Never show where a sighting was, only that it was on the map.
+    .map((p) => ({ ...p, lat: null, lng: null }));
+  return { items, next };
+}
+
 // ---------- development ----------
 
 /** Recent queued emails, for the development mailbox. Never used in production. */
@@ -600,4 +726,11 @@ export async function getDevMailbox() {
   return all<{ id: number; payload: string; created_at: string; done_at: string | null; failed_at: string | null; last_error: string | null }>(
     "SELECT id, payload, created_at, done_at, failed_at, last_error FROM jobs WHERE kind = 'email' ORDER BY id DESC LIMIT 50",
   ).map((j) => ({ ...j, email: JSON.parse(j.payload) as { to: string; subject: string; text: string } }));
+}
+/** Search as the current visitor sees it: see search.ts for who may find what. */
+export async function searchFor(query: string, opts: { perGroup?: number; only?: SearchKind } = {}) {
+  await connection();
+  const me = await getCurrentOwner();
+  const viewer = me ? { id: me.id, here: await getOwnerLocation(me.id) } : null;
+  return search(db(), { query, viewer, now: nowLocal(), ...opts });
 }

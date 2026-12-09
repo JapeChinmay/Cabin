@@ -15,7 +15,7 @@ export default function DevMailboxPage() {
     <div className="space-y-6">
       <div>
         <p className="eyebrow">Development only</p>
-        <h1 className="text-4xl font-extrabold">📬 Dev mailbox</h1>
+        <h1 className="text-3xl font-extrabold sm:text-4xl">📬 Dev mailbox</h1>
         <p className="mt-1 text-muted">
           The last 50 emails in the outbox. Set <code>SMTP_URL</code> to send real emails. This page is a 404 in production.
         </p>

@@ -393,6 +393,124 @@ const MIGRATIONS: Migration[] = [
       CREATE UNIQUE INDEX idx_reports_open_once ON reports(reporter_id, target_type, target_id) WHERE status = 'open';
     `);
   },
+
+  // 5. Found, closed and reopened alerts, and who helped.
+  //    A status change is also a post on the timeline (event = 'found' | 'closed' | 'reopened'),
+  //    so it can be linked to, liked and replied to like any other post. Columns are only
+  //    added, so existing posts and likes are untouched.
+  (db) => {
+    db.exec(`
+      ALTER TABLE lost_posts ADD COLUMN event TEXT CHECK (event IN ('found', 'closed', 'reopened'));
+
+      ALTER TABLE lost_cats ADD COLUMN found_via TEXT CHECK (found_via IN ('cabin', 'came_home', 'neighbour', 'shelter', 'other'));
+      ALTER TABLE lost_cats ADD COLUMN resolved_post_id INTEGER REFERENCES lost_posts(id) ON DELETE SET NULL;
+      ALTER TABLE lost_cats ADD COLUMN resolution_note TEXT NOT NULL DEFAULT '' CHECK (length(resolution_note) <= 500); -- private, owner only
+      ALTER TABLE lost_cats ADD COLUMN reopened_at TEXT;
+
+      -- Everyone who helped with a found alert: posted a sighting, or was thanked by the owner.
+      -- Written when the alert is marked found and removed if it's reopened, so owners.helped_count
+      -- always matches these rows.
+      CREATE TABLE lost_cat_helpers (
+        lost_cat_id  INTEGER NOT NULL REFERENCES lost_cats(id) ON DELETE CASCADE,
+        owner_id     INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+        thanked      INTEGER NOT NULL DEFAULT 0 CHECK (thanked IN (0, 1)),
+        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (lost_cat_id, owner_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_lost_cat_helpers_owner ON lost_cat_helpers(owner_id);
+      ALTER TABLE owners ADD COLUMN helped_count INTEGER NOT NULL DEFAULT 0 CHECK (helped_count >= 0);
+
+      -- An owner's own alerts, newest first (profile and the lost cats page).
+      DROP INDEX idx_lost_cats_owner;
+      CREATE INDEX idx_lost_cats_owner ON lost_cats(owner_id, created_at DESC);
+      -- A member's posts and replies on their profile, newest first, one index per tab.
+      CREATE INDEX idx_lost_posts_author_top ON lost_posts(author_id, id DESC) WHERE parent_id IS NULL;
+      CREATE INDEX idx_lost_posts_author_replies ON lost_posts(author_id, id DESC) WHERE parent_id IS NOT NULL;
+    `);
+  },
+
+  // 6. Search: one full-text index over meetups, cats, people and lost cat alerts.
+  //    - rowid = id * 4 + kind (0 meetup, 1 cat, 2 owner, 3 lost alert), so triggers can
+  //      replace an entry by rowid without scanning.
+  //    - Only public text is indexed: never emails, contact numbers, notes on reports, or
+  //      private closing reasons. Who may see what is decided at query time (search.ts).
+  //    - Word-prefix matching ("mang" finds Mango), accents ignored ("cafe" finds café);
+  //      the prefix index keeps 2- and 3-letter prefixes fast.
+  //    - Triggers keep it in step with every insert, edit and delete.
+  (db) => {
+    db.exec(`
+      CREATE VIRTUAL TABLE search_index USING fts5(
+        kind UNINDEXED, ref_id UNINDEXED, title, body,
+        tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3'
+      );
+
+      CREATE TRIGGER search_meetups_ai AFTER INSERT ON meetups BEGIN
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        VALUES (new.id * 4, 'meetup', new.id, new.title, new.venue || ' ' || new.city || ' ' || new.description);
+      END;
+      CREATE TRIGGER search_meetups_au AFTER UPDATE OF title, venue, city, description ON meetups BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4;
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        VALUES (new.id * 4, 'meetup', new.id, new.title, new.venue || ' ' || new.city || ' ' || new.description);
+      END;
+      CREATE TRIGGER search_meetups_ad AFTER DELETE ON meetups BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4;
+      END;
+
+      CREATE TRIGGER search_cats_ai AFTER INSERT ON cats BEGIN
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        VALUES (new.id * 4 + 1, 'cat', new.id, new.name, new.breed);
+      END;
+      -- A renamed cat also renames its lost alerts in the index.
+      CREATE TRIGGER search_cats_au AFTER UPDATE OF name, breed ON cats BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4 + 1;
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        VALUES (new.id * 4 + 1, 'cat', new.id, new.name, new.breed);
+        DELETE FROM search_index WHERE rowid IN (SELECT id * 4 + 3 FROM lost_cats WHERE cat_id = new.id);
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+          SELECT id * 4 + 3, 'lost', id, new.name, new.breed || ' ' || description FROM lost_cats WHERE cat_id = new.id;
+      END;
+      CREATE TRIGGER search_cats_ad AFTER DELETE ON cats BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4 + 1;
+      END;
+
+      CREATE TRIGGER search_owners_ai AFTER INSERT ON owners BEGIN
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        VALUES (new.id * 4 + 2, 'owner', new.id, new.name, new.city);
+      END;
+      CREATE TRIGGER search_owners_au AFTER UPDATE OF name, city ON owners BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4 + 2;
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        VALUES (new.id * 4 + 2, 'owner', new.id, new.name, new.city);
+      END;
+      CREATE TRIGGER search_owners_ad AFTER DELETE ON owners BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4 + 2;
+      END;
+
+      CREATE TRIGGER search_lost_ai AFTER INSERT ON lost_cats BEGIN
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+          SELECT new.id * 4 + 3, 'lost', new.id, c.name, c.breed || ' ' || new.description FROM cats c WHERE c.id = new.cat_id;
+      END;
+      CREATE TRIGGER search_lost_au AFTER UPDATE OF description ON lost_cats BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4 + 3;
+        INSERT INTO search_index (rowid, kind, ref_id, title, body)
+          SELECT new.id * 4 + 3, 'lost', new.id, c.name, c.breed || ' ' || new.description FROM cats c WHERE c.id = new.cat_id;
+      END;
+      CREATE TRIGGER search_lost_ad AFTER DELETE ON lost_cats BEGIN
+        DELETE FROM search_index WHERE rowid = old.id * 4 + 3;
+      END;
+
+      -- Everything that already exists.
+      INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        SELECT id * 4, 'meetup', id, title, venue || ' ' || city || ' ' || description FROM meetups;
+      INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        SELECT id * 4 + 1, 'cat', id, name, breed FROM cats;
+      INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        SELECT id * 4 + 2, 'owner', id, name, city FROM owners;
+      INSERT INTO search_index (rowid, kind, ref_id, title, body)
+        SELECT l.id * 4 + 3, 'lost', l.id, c.name, c.breed || ' ' || l.description FROM lost_cats l JOIN cats c ON c.id = l.cat_id;
+    `);
+  },
 ];
 
 /** Number of migrations; a running dev server reopens the database when this changes. */
